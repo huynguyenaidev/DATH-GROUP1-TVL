@@ -1,0 +1,7 @@
+- Dominant sequence transduction models dựa trên các mạng RNN (recurrent neural network) hoặc CNN (convolutional neural network) phức tạp, bao gồm 1 encoder và 1 decoder. Encoder và decoder được kết nối với nhau thông qua attention mechanism (kỹ thuật tập trung vào thông tin quan trọng của input thay vì xử lý toàn bộ nội dung).
+- Kiến trúc Tranformer: có kiến trúc đơn giản hơn và hoàn toàn không sử dụng RNN hay CNN.
+- Điểm mà Tranformer tốt hơn (chứng minh thông qua 2 kết quả thực nghiệm):
+	- Kết quả tốt hơn (đo bằng BLEU trên 2 tasks WMT 2014 English-to-German và WMT 2014 English-to-French)
+	- Có khả năng song song hóa cao hơn (song song về mặt xử lý input thay vì tuần tự). Lưu ý: song song hóa cao hơn không có nghĩa với việc song song hóa hoàn toàn.
+	- Cần ít thời gian train hơn.
+- Tranformer có khả năng tổng quát hóa (generalize) tốt, được chứng minh thông qua việc áp dụng thành công vào bài toán phân tích cú pháp thành phần của tiếng Anh với lượng dữ liệu lớn và nhỏ.
