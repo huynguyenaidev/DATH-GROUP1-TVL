@@ -3,3 +3,6 @@
 
 # Obsidian workspace settings
 **/.obsidian
+
+# Python virtual environments
+**/.venv
