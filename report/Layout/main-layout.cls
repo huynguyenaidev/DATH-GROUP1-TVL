@@ -173,7 +173,7 @@
             {}                                               \\
             \Large\@reporttype                               \\
             {}                                               \\
-            \Huge\parbox[c]{1\linewidth}{\centering \@title} \\
+            \Huge\parbox[c]{\dimexpr\linewidth-2\tabcolsep\relax}{\centering \@title} \\
             {}                                               \\
             \bottomrule
         \end{tabular}
