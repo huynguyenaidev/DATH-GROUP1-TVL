@@ -1,0 +1,69 @@
+\section{Kiến trúc mô hình Transformer}
+
+\begin{figure}[htbp]
+    \centering
+
+    % ===== ẢNH LỚN BÊN TRÁI =====
+    \begin{subfigure}[c]{0.6\textwidth}
+        \centering
+        \includegraphics[width=0.95\linewidth]{Graphics/Transformer_architecture.png}
+        \caption{Transformer Architecture \cite{NIPS2017_3f5ee243}}
+        \label{fig:transformer_architecture}
+    \end{subfigure}
+    \hfill
+    % ===== CỘT BÊN PHẢI =====
+    \begin{minipage}[c]{0.35\textwidth}
+        \centering
+        \begin{subfigure}{\linewidth}
+            \centering
+            \includegraphics[width=0.7\linewidth]{Graphics/Scaled Dot-Product Attention.png}
+            \caption{Scaled Dot-Product Attention \cite{NIPS2017_3f5ee243}}
+            \label{fig:attention}
+        \end{subfigure}
+
+        \vspace{0.4cm}
+        \begin{subfigure}{\linewidth}
+            \centering
+            \includegraphics[width=0.7\linewidth]{Graphics/Multi-Head Attention.png}
+            \caption{Multi-Head Attention \cite{NIPS2017_3f5ee243}}
+            \label{fig:multi_head_attention}\
+        \end{subfigure}
+    
+    \end{minipage}
+
+    \caption{Transformer Architecture and Attention Mechanisms}
+    \label{fig:transformer_architecture_and_attention_mechanisms}
+\end{figure}
+
+Dựa trên hình \ref{fig:transformer_architecture}, các thành phần chính của kiến trúc Transformer bao gồm: Input Embedding, Output Embedding, 
+Postitional Encoding, Encoder, Decoder, Linear Layer, Softmax.
+
+Trong đó encoder và decoder được xây dựng dựa trên một cơ chế quan trọng - Attention mechanism. Trước khi đi vào phân tích từng thành phần chính, 
+báo cáo sẽ phân tích giải thuật của cơ chế này.
+
+\subsection{Attention}
+<Giới thiệu và khái niệm/ Ý nghĩa>
+
+\subsubsection{Scaled Dot-Product Attention}
+
+\subsubsection{Multi-Head Attention}
+<Cần phân biệt được Multi-Head Attention với Masked Multi-Head Attention>
+
+\subsection{Input embedding, output embedding}
+<Giới thiệu và khái niệm/ Ý nghĩa>
+
+\subsubsection{Input embedding}
+
+\subsubsection{Output embedding}
+
+\subsection{Encoder}
+<Giới thiệu và khái niệm/ Ý nghĩa>
+
+\subsection{Decoder}
+<Giới thiệu và khái niệm/ Ý nghĩa>
+
+\subsection{Linear layer}
+<Giới thiệu và khái niệm/ Ý nghĩa>
+
+\subsection{Sofmax}
+<Giới thiệu và khái niệm/ Ý nghĩa>
