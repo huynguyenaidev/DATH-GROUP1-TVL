@@ -6,3 +6,16 @@
 
 # Python virtual environments
 **/.venv
+
+# Python bytecode cache
+**/__pycache__/
+*.py[cod]
+
+# Backup files
+*.md.bak
+
+# Internal planning documents (not for production)
+src/data/DATASET_PLAN.md
+
+# Tests (not needed for production)
+tests/
