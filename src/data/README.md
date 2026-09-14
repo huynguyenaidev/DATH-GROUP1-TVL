@@ -4,6 +4,29 @@
 
 This document describes the complete dataset pipeline ready for the training team to take over. All preprocessing is deterministic, reproducible, and tested.
 
+## Design Philosophy
+
+### Why this design?
+
+The goal: Build a reproducible, data-leakage-free dataset pipeline that hands clean batches to a custom Transformer implementation.
+
+**Key principles:**
+1. Separation of concerns: Each module does one job (download -> normalize -> preprocess -> tokenize -> prepare -> collate -> dataloader)
+2. Deterministic: Same input always produces same output (no random ordering, sorted vocab)
+3. No implicit dependencies: Every step is explicit, no hidden transformations
+4. Test first: All edge cases are tested before production use
+
+### Why these specific design choices?
+
+| Decision | Reason |
+|----------|--------|
+| Vocabulary built only from train split | Prevent test leakage - model should never see test words during training |
+| Token IDs fixed: PAD=0, BOS=1, EOS=2, UNK=3 | Consistent interface - model knows exactly what each ID means |
+| Deduplication priority: test > validation > train | Higher priority splits keep their examples, train loses duplicates |
+| NFC Unicode normalization | Vietnamese diacritics use combining marks; NFC ensures consistent representation |
+| Teacher-forcing shift by one | Standard Transformer training |
+| -100 for padded labels | PyTorch default ignore_index for CrossEntropyLoss |
+
 ## Source Data
 
 **Dataset**: IWSLT'15 English-Vietnamese (Stanford)
@@ -49,6 +72,30 @@ build_dataloader()                # PyTorch DataLoader for training
 3. Deduplication - Priority: test > validation > train
 4. Validation - validate_split_disjointness() confirms no overlap
 
+
+## Bug History (Lessons Learned)
+
+### Bug #1: Cross-split dedup not working correctly
+**Symptom**: Same (src, tgt) pairs appeared in multiple splits after preprocessing.
+
+**Root cause**: The deduplication logic didn't first remove duplicates within each split before checking cross-split.
+
+**Fix**: Add intra-split deduplication as step 1, then apply cross-split priority.
+
+### Bug #2: Data leakage only detected for exact (src, tgt) matches
+**Symptom**: Same source appearing in train and test with different translations wasn't caught.
+
+**Root cause**: validate_split_disjointness() only checked for identical (src, tgt) pairs.
+
+**Fix**: Added warnings when same source (or same target) appears across splits with different translations.
+
+### Bug #3: Module import crashes when data directory missing
+**Symptom**: import src.data.download crashes immediately with FileNotFoundError, even before anyone calls any function.
+
+**Root cause**: DEFAULT_DATA_DIR = _infer_data_dir() ran at module load time.
+
+**Fix**: Implemented _LazyDataDir class - only resolves path when actually accessed (lazy evaluation).
+
 ## Expected Statistics
 
 | Split | After dedup | Purpose |
@@ -57,45 +104,25 @@ build_dataloader()                # PyTorch DataLoader for training
 | validation | ~1,548 | Early stopping |
 | test | ~1,268 | Final evaluation |
 
-## Usage in Training Code
 
-from src.data.download import load_iwslt_data
-from src.data.preprocess import preprocess_data, remove_cross_split_duplicates, validate_split_disjointness
-from src.data.tokenizer import VocabularyTokenizer
-from src.data.dataloader import build_dataloader, build_sequence_dataset
+## Architecture Decisions
 
-# 1. Load raw data
-raw_data = load_iwslt_data()
-print_stats(raw_data)
+### Why VocabularyTokenizer instead of HuggingFace?
+- Simplicity: Custom tokenizer is smaller, easier to understand, no external dependencies beyond torch
+- Control: Full control over token IDs (PAD/BOS/EOS/UNK are fixed)
+- Determinism: No random behavior, reproducible across runs
 
-# 2. Preprocess (normalize text)
-data = preprocess_data(raw_data)
+### Why separate prepare_pair() from build_sequence_dataset()?
+- prepare_pair() is pure Python - easy to test, no tensors
+- build_sequence_dataset() handles batching and tensor conversion
+- Separation makes debugging easier (can test individual pairs before batching)
 
-# 3. Remove cross-split duplicates
-data, removed = remove_cross_split_duplicates(data)
-print(f'Removed per split: {removed}')
+### Why -100 for padded labels?
+- PyTorch's CrossEntropyLoss uses -100 as default ignore_index
+- No need for custom loss function or masking logic
 
-# 4. Validate no data leakage
-validate_split_disjointness(data)
 
-# 5. Build tokenizers from train split only
-src_tokenizer = VocabularyTokenizer.train([item['src'] for item in data['train']])
-tgt_tokenizer = VocabularyTokenizer.train([item['tgt'] for item in data['train']])
 
-# 6. Create dataset
-dataset = build_sequence_dataset(data, 'train', src_tokenizer, tgt_tokenizer, max_source_length=64, max_target_length=64, preprocessed=True)
-
-# 7. Create dataloader
-loader = build_dataloader(dataset, batch_size=32, src_pad_id=src_tokenizer.pad_id, tgt_pad_id=tgt_tokenizer.pad_id, shuffle=True)
-
-# 8. Training loop
-import torch, torch.nn as nn
-criterion = nn.CrossEntropyLoss(ignore_index=tgt_tokenizer.pad_id)
-for batch in loader:
-    src_ids = batch['src_ids']
-    tgt_input_ids = batch['tgt_input_ids']
-    tgt_labels = batch['tgt_labels']  # -100 for padding
-    # ... feed to Transformer model
 
 ## Batch Structure
 
@@ -115,6 +142,33 @@ tgt_input_ids:       [BOS, x1, x2, x3, x4]    # Exclude final EOS
 tgt_labels:          [x1, x2, x3, x4, EOS]    # Exclude initial BOS
 
 Loss function: nn.CrossEntropyLoss(ignore_index=tgt_tokenizer.pad_id)
+
+## Training Loop
+
+**Template:**
+```python
+import torch.nn as nn
+criterion = nn.CrossEntropyLoss(ignore_index=tgt_tokenizer.pad_id)
+
+for epoch in range(num_epochs):
+    for batch in train_loader:
+        src_ids = batch['src_ids']        # [batch, src_seq_len]
+        tgt_input_ids = batch['tgt_input_ids']  # [batch, tgt_seq_len]
+        tgt_labels = batch['tgt_labels']        # [batch, tgt_seq_len] (-100 for padding)
+        
+        optimizer.zero_grad()
+        output = model(src_ids, tgt_input_ids)
+        loss = criterion(output.view(-1, output.size(-1)), tgt_labels.view(-1))
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+        optimizer.step()
+```
+
+**Points to Note:**
+- `tgt_labels` chứa **-100** tại vị trí padding - CrossEntropyLoss tự động bỏ qua
+- Vocab chỉ build từ train split - tránh test leakage
+- Token IDs: PAD=0, BOS=1, EOS=2, UNK=3
+- Causal mask cho decoder self-attention (upper triangular)
 
 ## Training Configuration
 
@@ -147,12 +201,43 @@ $env:DATH_DATA_DIR = 'S:\BTL_261\DATH\iwslt15_en_vi'
 
 Do not commit: raw dataset, .venv/, __pycache__/, generated vocab files
 
+
+## Limitations
+
+- **No subword tokenization**: Uses simple whitespace tokenization; may have large vocab for complex text
+- **No BPE/WordPiece**: If you need subword tokenization, consider adding HuggingFace tokenizers later
+- **CPU-only**: Current implementation is CPU-compatible; GPU support requires PyTorch with CUDA
+
+## Common Issues
+
+### Cannot find data directory
+- Set DATH_DATA_DIR environment variable to the directory containing your dataset
+- Or ensure the dataset is at iwslt15_en_vi/ relative to project root
+
+### Mismatched line counts
+- Check that train.en and train.vi have the same number of lines
+- Same for tst2012.en/tst2012.vi and tst2013.en/tst2013.vi
+
+### Only one side is empty
+- This indicates malformed pairs in the dataset
+- The loader drops them by default (set strict=True to raise errors)
+
+### Data leakage detected
+- Check for duplicate sentence pairs across splits
+- The deduplication step should handle most cases
+- Manual inspection may be needed for subtle leaks (same source, different translation)
+
 ## Project Structure
 
+```
 src/data/
 ├── download.py       # Load raw data from text files
-├── normalize.py      # Text normalization
+├── normalize.py      # Text normalization (Unicode, HTML, whitespace)
 ├── tokenizer.py      # Vocabulary-based tokenizer
 ├── preprocess.py     # Orchestration: normalize, dedup, validate
+├── sequence.py       # Prepare pairs: encode, BOS/EOS, teacher-forcing
+├── collate.py        # Dynamic padding, create masks
 ├── dataloader.py     # Build dataset and dataloader
-└── README.md         # This file
+├── README.md         # This file
+└── __init__.py       # Exports
+```
