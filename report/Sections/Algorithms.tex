@@ -26,7 +26,7 @@
             \centering
             \includegraphics[width=0.7\linewidth]{Graphics/Multi-Head Attention.png}
             \caption{Multi-Head Attention \cite{NIPS2017_3f5ee243}}
-            \label{fig:multi_head_attention}\
+            \label{fig:multi_head_attention}
         \end{subfigure}
     
     \end{minipage}
@@ -35,35 +35,202 @@
     \label{fig:transformer_architecture_and_attention_mechanisms}
 \end{figure}
 
-Dựa trên hình \ref{fig:transformer_architecture}, các thành phần chính của kiến trúc Transformer bao gồm: Input Embedding, Output Embedding, 
-Postitional Encoding, Encoder, Decoder, Linear Layer, Softmax.
+Dựa trên hình \ref{fig:transformer_architecture_and_attention_mechanisms}, mô hình Transformer được tổ chức theo luồng: biểu diễn đầu vào, mã hóa vị trí, bộ mã hóa (encoder), bộ giải mã (decoder) và lớp chiếu đầu ra. Mỗi encoder và decoder là một chồng gồm $N$ khối giống nhau. Trong hiện thực của nhóm, các siêu tham số mặc định là $d_{model}=512$, $N=6$, $h=8$, $d_{ff}=2048$ và $dropout=0.1$.
 
-Trong đó encoder và decoder được xây dựng dựa trên một cơ chế quan trọng - Attention mechanism. Trước khi đi vào phân tích từng thành phần chính, 
-báo cáo sẽ phân tích giải thuật của cơ chế này.
+\subsection{Quy ước đầu vào, đầu ra và mask}
+Gọi $X\in\mathbb{N}^{B\times L_{src}}$ là batch các chỉ số token nguồn và $Y\in\mathbb{N}^{B\times L_{tgt}}$ là batch các chỉ số token đích đã dịch phải (bắt đầu bằng \texttt{<BOS>}). $B$ là batch size; $L_{src}$ và $L_{tgt}$ lần lượt là độ dài chuỗi nguồn và đích. Mô hình trả về tensor log-xác suất có kích thước $B\times L_{tgt}\times |V_{tgt}|$.
 
-\subsection{Attention}
-<Giới thiệu và khái niệm/ Ý nghĩa>
+Source mask loại các vị trí \texttt{<PAD>} trong câu nguồn. Target causal mask vừa loại padding, vừa ngăn vị trí $t$ quan sát các token ở vị trí lớn hơn $t$; do đó decoder chỉ sử dụng được tiền tố đã biết. Trong mã giả, giá trị \texttt{NEG\_INF} là một số âm rất lớn.
 
+\noindent\textbf{Mã giả 1: Tạo mask}
+\begin{mdframed}[backgroundcolor=gray!5]
+\begin{verbatim}
+PROCEDURE CREATE_PADDING_MASK(tokens, pad_id)
+    INPUT:  tokens [batch_size, sequence_length], pad_id
+    OUTPUT: mask [batch_size, 1, 1, sequence_length]
+    RETURN (tokens != pad_id) with two singleton dimensions inserted
+END PROCEDURE
+
+PROCEDURE CREATE_TARGET_MASK(target_tokens, pad_id)
+    length <- number of columns in target_tokens
+    padding_mask <- CREATE_PADDING_MASK(target_tokens, pad_id)
+    causal_mask <- lower triangular matrix of size length x length
+    RETURN padding_mask AND causal_mask
+END PROCEDURE
+\end{verbatim}
+\end{mdframed}
+
+\subsection{Biểu diễn đầu vào}
+\subsubsection{Token embedding và positional encoding}
+Mỗi token được tra cứu trong bảng embedding rồi nhân với $\sqrt{d_{model}}$. Vì self-attention không tự nhận biết thứ tự token, positional encoding sin--cos được cộng vào embedding. Với vị trí $pos$ và chiều $i$, các phần tử chẵn/lẻ được tính lần lượt bởi $\sin(pos/10000^{2i/d_{model}})$ và $\cos(pos/10000^{2i/d_{model}})$. Dropout được áp dụng sau phép cộng.
+
+\noindent\textbf{Mã giả 2: Biểu diễn token có vị trí}
+\begin{mdframed}[backgroundcolor=gray!5]
+\begin{verbatim}
+PROCEDURE BUILD_POSITIONAL_ENCODING(max_length, d_model)
+    CREATE matrix PE filled with zeros of size max_length x d_model
+    FOR each position pos from 0 to max_length - 1 DO
+        FOR each even dimension i from 0 to d_model - 1 DO
+            angle <- pos / 10000^(2 * i / d_model)
+            PE[pos, i] <- sin(angle)
+            PE[pos, i + 1] <- cos(angle)
+        END FOR
+    END FOR
+    RETURN PE
+END PROCEDURE
+
+PROCEDURE EMBED_WITH_POSITION(token_ids, embedding_table, PE, dropout_rate)
+    Z <- lookup token_ids in embedding_table and multiply by sqrt(d_model)
+    Z <- Z + positional rows of PE matching the sequence length
+    RETURN apply dropout to Z with dropout_rate
+END PROCEDURE
+\end{verbatim}
+\end{mdframed}
+
+\subsection{Các thành phần cơ sở}
 \subsubsection{Scaled Dot-Product Attention}
+Với query $Q$, key $K$ và value $V$, scaled dot-product attention được tính như sau:
+\begin{equation}
+    \operatorname{Attention}(Q,K,V)=\operatorname{softmax}\left(\frac{QK^T}{\sqrt{d_k}}+M\right)V.
+\end{equation}
+Trong đó $M$ bằng $0$ tại vị trí được phép quan sát và bằng \texttt{NEG\_INF} tại vị trí bị che. Softmax được áp dụng theo chiều key cuối cùng.
+
+\noindent\textbf{Mã giả 3: Scaled dot-product attention}
+\begin{mdframed}[backgroundcolor=gray!5]
+\begin{verbatim}
+PROCEDURE SCALED_DOT_PRODUCT_ATTENTION(Q, K, V, mask, dropout_rate)
+    d_k <- dimension of the last axis of Q
+    scores <- matrix_multiply(Q, transpose_last_two_axes(K)) / sqrt(d_k)
+    IF mask is provided THEN
+        SET scores at masked positions to NEG_INF
+    END IF
+    weights <- softmax(scores along the key dimension)
+    weights <- apply dropout to weights with dropout_rate
+    context <- matrix_multiply(weights, V)
+    RETURN context, weights
+END PROCEDURE
+\end{verbatim}
+\end{mdframed}
 
 \subsubsection{Multi-Head Attention}
-<Cần phân biệt được Multi-Head Attention với Masked Multi-Head Attention>
+Multi-head attention chiếu $Q$, $K$, $V$ vào $h$ không gian con, thực hiện attention độc lập ở từng head, sau đó ghép các kết quả và chiếu tuyến tính qua $W^O$. Ở encoder, đây là self-attention; ở sublayer đầu của decoder là masked self-attention; ở sublayer thứ hai của decoder là cross-attention, trong đó query lấy từ decoder còn key và value lấy từ encoder.
 
-\subsection{Input embedding, output embedding}
-<Giới thiệu và khái niệm/ Ý nghĩa>
+\noindent\textbf{Mã giả 4: Multi-head attention}
+\begin{mdframed}[backgroundcolor=gray!5]
+\begin{verbatim}
+PROCEDURE MULTI_HEAD_ATTENTION(Q, K, V, mask, parameters)
+    PROJECT Q, K, V using W_Q, W_K, W_V
+    SPLIT each projected tensor into parameters.h heads
+    FOR each head DO
+        APPLY SCALED_DOT_PRODUCT_ATTENTION to its Q, K, V and mask
+    END FOR
+    CONCATENATE outputs from all heads
+    PROJECT the concatenated output using W_O
+    RETURN projected output and attention weights
+END PROCEDURE
+\end{verbatim}
+\end{mdframed}
 
-\subsubsection{Input embedding}
+\subsubsection{Position-wise Feed-Forward Network}
+FFN biến đổi độc lập từng vector tại mỗi vị trí theo công thức
+\begin{equation}
+    \operatorname{FFN}(x)=\max(0,\,xW_1+b_1)W_2+b_2.
+\end{equation}
+Kích thước được mở rộng từ $d_{model}$ lên $d_{ff}$ rồi thu về $d_{model}$. Dropout được áp dụng vào đầu ra của lớp tuyến tính thứ nhất trong quá trình huấn luyện.
 
-\subsubsection{Output embedding}
+\subsubsection{Layer normalization, residual connection và dropout}
+Mỗi sublayer được bao bởi residual connection, layer normalization và dropout theo công thức \textit{post-norm} như paper gốc \cite{NIPS2017_3f5ee243}: $\operatorname{LayerNorm}(x+\operatorname{Sublayer}(x))$.
 
-\subsection{Encoder}
-<Giới thiệu và khái niệm/ Ý nghĩa>
+\noindent\textbf{Mã giả 5: FFN và residual post-norm}
+\begin{mdframed}[backgroundcolor=gray!5]
+\begin{verbatim}
+PROCEDURE FEED_FORWARD(X, parameters)
+    H <- ReLU(linear transformation of X using W_1 and b_1)
+    H <- apply dropout to H with parameters.dropout_rate
+    RETURN linear transformation of H using W_2 and b_2
+END PROCEDURE
 
-\subsection{Decoder}
-<Giới thiệu và khái niệm/ Ý nghĩa>
+PROCEDURE RESIDUAL_POST_NORM(X, sublayer, dropout_rate)
+    Z <- sublayer(X)
+    RETURN layer_normalization(X + dropout(Z, dropout_rate))
+END PROCEDURE
+\end{verbatim}
+\end{mdframed}
 
-\subsection{Linear layer}
-<Giới thiệu và khái niệm/ Ý nghĩa>
+\subsection{Bộ mã hóa}
+\subsubsection{Encoder block và encoder stack}
+Mỗi encoder block có hai sublayer: multi-head self-attention với source mask và FFN. Mỗi sublayer được bao bởi residual connection và layer normalization theo kiểu post-norm. Đầu ra $E$ là bộ nhớ ngữ cảnh của câu nguồn.
 
-\subsection{Sofmax}
-<Giới thiệu và khái niệm/ Ý nghĩa>
+\noindent\textbf{Mã giả 6: Encoder}
+\begin{mdframed}[backgroundcolor=gray!5]
+\begin{verbatim}
+PROCEDURE ENCODER_BLOCK(X, source_mask, block)
+    X <- RESIDUAL_POST_NORM(X,
+         self-attention using X as Q, K and V with source_mask,
+         block.dropout_rate)
+    X <- RESIDUAL_POST_NORM(X,
+         FEED_FORWARD using block.feed_forward,
+         block.dropout_rate)
+    RETURN X
+END PROCEDURE
+
+PROCEDURE ENCODER(source_tokens, source_mask, model)
+    X <- EMBED_WITH_POSITION(source_tokens, source embedding, source PE, dropout)
+    FOR each block in model.encoder_blocks DO
+        X <- ENCODER_BLOCK(X, source_mask, block)
+    END FOR
+    RETURN X
+END PROCEDURE
+\end{verbatim}
+\end{mdframed}
+
+\subsection{Bộ giải mã}
+\subsubsection{Decoder block và decoder stack}
+Mỗi decoder block gồm ba sublayer: masked multi-head self-attention, cross-attention với đầu ra encoder, và FFN. Causal mask ở sublayer đầu bảo đảm tính tự hồi quy; cross-attention dùng $E$ làm key và value để decoder tập trung vào token nguồn liên quan.
+
+\noindent\textbf{Mã giả 7: Decoder}
+\begin{mdframed}[backgroundcolor=gray!5]
+\begin{verbatim}
+PROCEDURE DECODER_BLOCK(Y, E, source_mask, target_mask, block)
+    Y <- RESIDUAL_POST_NORM(Y,
+         masked self-attention using Y as Q, K and V with target_mask,
+         block.dropout_rate)
+    Y <- RESIDUAL_POST_NORM(Y,
+         cross-attention using Y as Q and E as K, V with source_mask,
+         block.dropout_rate)
+    Y <- RESIDUAL_POST_NORM(Y,
+         FEED_FORWARD using block.feed_forward,
+         block.dropout_rate)
+    RETURN Y
+END PROCEDURE
+
+PROCEDURE DECODER(target_tokens, E, source_mask, target_mask, model)
+    Y <- EMBED_WITH_POSITION(target_tokens, target embedding, target PE, dropout)
+    FOR each block in model.decoder_blocks DO
+        Y <- DECODER_BLOCK(Y, E, source_mask, target_mask, block)
+    END FOR
+    RETURN Y
+END PROCEDURE
+\end{verbatim}
+\end{mdframed}
+
+\subsection{Lớp chiếu đầu ra và forward pass}
+\subsubsection{Linear projection và Log-Softmax}
+Biểu diễn cuối của decoder được chiếu tuyến tính sang không gian từ vựng đích có kích thước $|V_{tgt}|$. Hàm \texttt{log\_softmax} theo chiều từ vựng tạo log-xác suất của token kế tiếp, phù hợp với hàm mất mát negative log-likelihood hoặc cross-entropy.
+
+\noindent\textbf{Mã giả 8: Forward pass của Transformer}
+\begin{mdframed}[backgroundcolor=gray!5]
+\begin{verbatim}
+PROCEDURE TRANSFORMER_FORWARD(source_tokens, target_tokens, source_pad_id,
+                              target_pad_id, model)
+    source_mask <- CREATE_PADDING_MASK(source_tokens, source_pad_id)
+    target_mask <- CREATE_TARGET_MASK(target_tokens, target_pad_id)
+    E <- ENCODER(source_tokens, source_mask, model)
+    Y <- DECODER(target_tokens, E, source_mask, target_mask, model)
+    logits <- linear projection of Y into the target vocabulary
+    RETURN log_softmax(logits along the vocabulary dimension)
+END PROCEDURE
+\end{verbatim}
+\end{mdframed}
+
+Khi huấn luyện, \texttt{target\_tokens} là câu đích đã dịch phải một vị trí và nhãn là câu đích dịch trái một vị trí. Hàm mất mát bỏ qua các nhãn \texttt{<PAD>}. Khi suy diễn, có thể lặp lại forward pass với tiền tố hiện có, chọn token có log-xác suất lớn nhất, rồi dừng khi sinh ra \texttt{<EOS>} hoặc đạt độ dài tối đa.
