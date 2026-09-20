@@ -6,3 +6,11 @@
 
 # Python virtual environments
 **/.venv
+test.py
+**__pycache__/
+.vscode/
+.cph/
+tokenizer/
+weights/
+run/
+weights_debug/
