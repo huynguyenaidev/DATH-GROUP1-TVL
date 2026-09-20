@@ -1,1 +1,107 @@
-\section{Giới thiệu}
+\section{Giới thiệu và tóm tắt bài báo}
+\label{sec:introduction}
+
+Bài báo "Attention Is All You Need" \cite{NIPS2017_3f5ee243} được công bố bởi nhóm nghiên cứu tại Google Brain và Google Research tại hội nghị NeurIPS 2017. Đây là một trong những công trình có tầm ảnh hưởng sâu rộng nhất trong lịch sử Trí tuệ nhân tạo hiện đại, đánh dấu sự ra đời của kiến trúc Transformer - nền tảng cốt lõi của hầu hết các mô hình ngôn ngữ lớn (LLM) và các hệ thống AI tiên tiến ngày nay.
+
+\subsection{Bối cảnh và động lực nghiên cứu}
+\label{subsec:motivation}
+
+Trong lĩnh vực xử lý ngôn ngữ tự nhiên, các bài toán biến đổi chuỗi - tiêu biểu là Machine Translation - từ lâu đã được thống trị bởi các kiến trúc bộ mã hóa - bộ giải mã, dựa trên các mạng nơ-ron hồi quy như RNN, LSTM hoặc GRU. 
+
+Mặc dù đã đạt được nhiều thành tựu quan trọng, các mô hình dựa trên RNN bộc lộ hai điểm nghẽn nghiêm trọng không thể khắc phục:
+\begin{enumerate}[leftmargin=1.5em]
+    \item Nút thắt tuần tự và khó khăn trong việc song song hóa
+    
+    Bản chất tính toán của RNN mang tính tuần tự nghiêm ngặt theo thời gian. Để tính toán trạng thái ẩn $h_t$ tại bước $t$, mô hình bắt buộc phải chờ kết quả của trạng thái ẩn liền trước $h_{t-1}$ cùng với đầu vào tại vị trí $t$:
+    \begin{equation}
+        h_t = f(h_{t-1}, x_t)
+    \end{equation}
+    Tính chất phụ thuộc tuần tự này ngăn cản việc phân chia dữ liệu để tính toán song song trên các phần cứng tăng tốc hiện đại (GPU/TPU) trong phạm vi một chuỗi huấn luyện. Khi độ dài chuỗi tăng lên, thời gian huấn luyện và tài nguyên bộ nhớ trở thành rào cản rất lớn.
+
+    \item Hạn chế trong việc ghi nhớ phụ thuộc tầm xa
+    
+    Để liên kết hai từ nằm cách xa nhau trong câu, thông tin buộc phải truyền qua một chuỗi các bước tính toán trung gian. Quá trình truyền tin dài này dễ dẫn đến hiện tượng triệt tiêu gradient hoặc bùng nổ gradient, khiến mô hình thường xuyên đánh mất ngữ cảnh của các từ ở đầu câu khi xử lý đến cuối câu.
+\end{enumerate}
+
+Để giảm thiểu tính tuần tự, một số kiến trúc mạng tích chập (CNN) đã được đề xuất như ByteNet hay ConvS2S. Các mô hình này cho phép tính toán biểu diễn song song cho toàn bộ chuỗi đầu vào. Tuy nhiên, để mở rộng trường tiếp nhận nhằm liên kết hai từ cách nhau một khoảng cách $r$, mạng tích chập đòi hỏi số phép toán tăng theo quy mô tuyến tính $\mathcal{O}(r)$ (đối với ConvS2S) hoặc quy mô logarit $\mathcal{O}(\log_k r)$ (đối với ByteNet). Điều này khiến việc học mối quan hệ giữa các vị trí cách xa nhau vẫn gặp nhiều trở ngại về mặt tính toán.
+
+Xuất phát từ các hạn chế trên, nhóm tác giả đã đề xuất một hướng đi hoàn toàn mang tính cách mạng: Loại bỏ hoàn toàn các liên kết hồi quy (RNN) lẫn tích chập (CNN), xây dựng một mô hình hoàn toàn dựa trên cơ chế chú ý để kết nối mọi vị trí trong câu.
+
+\subsection{Phương pháp tiếp cận và ý tưởng cốt lõi}
+\label{subsec:methodology}
+
+Kiến trúc Transformer giữ nguyên mô hình tổng thể Encoder-Decoder nhưng thay thế toàn bộ các tầng tuần tự bằng các tầng Self-Attention kết hợp với Feed-Forward Network tại từng vị trí độc lập.
+
+Các ý tưởng then chốt làm nên sức mạnh của mô hình bao gồm:
+\begin{itemize}[leftmargin=1.5em]
+    \item Cơ chế Self-Attention
+    
+    Khác với cơ chế attention truyền thống (vốn chỉ đóng vai trò làm cầu nối giữa Encoder và Decoder), Self-Attention cho phép các từ trong cùng một câu tự liên kết và tính toán mức độ tương quan với nhau. Mô hình ánh xạ mỗi từ thành ba vector: \textit{Query} ($Q$), \textit{Key} ($K$) và \textit{Value} ($V$). Mức độ chú ý giữa hai từ được tính toán trực tiếp thông qua tích vô hướng chuẩn hóa:
+    \begin{equation}
+        \operatorname{Attention}(Q, K, V) = \operatorname{softmax}\left(\dfrac{QK^T}{\sqrt{d_k}}\right)V
+    \end{equation}
+    Trong đó hệ số co giãn $\dfrac{1}{\sqrt{d_k}}$ đóng vai trò then chốt: khi số chiều $d_k$ lớn, tích vô hướng có xu hướng tăng độ lớn, khiến hàm softmax bị bão hòa và gradient rơi vào vùng triệt tiêu; hệ số $\sqrt{d_k}$ giúp ổn định phương sai và đưa phân phối về vùng có đạo hàm tốt.
+
+    \item Multi-Head Attention
+    
+    Thay vì chỉ áp dụng một cơ chế attention duy nhất với chiều không gian lớn $d_{model}$, tác giả chia không gian biểu diễn thành $h$ không gian con độc lập (mỗi đầu có chiều $d_k = \dfrac{d_{model}}{h}$). Điều này cho phép mô hình đồng thời quan sát và liên kết thông tin ở nhiều khía cạnh cú pháp, ngữ nghĩa khác nhau (chẳng hạn: một đầu chú ý đến mối quan hệ chủ ngữ - vị ngữ, một đầu chú ý đến đại từ thay thế, một đầu chú ý đến bổ ngữ không gian - thời gian) mà không bị trung bình hóa làm mất thông tin.
+
+    \item Mã hóa vị trí
+    
+    Do Self-Attention xử lý tất cả các vị trí đồng thời và hoàn toàn mang tính bất biến đối với thứ tự các phần tử, mô hình không thể tự nhận biết thứ tự trước sau của các từ. Để khắc phục điều này, tác giả đưa vào vector mã hóa vị trí dạng sóng sin và cosin ở các tần số khác nhau:
+    \begin{align}
+        PE_{(pos, 2i)} &= \sin\left(\dfrac{pos}{10000^{2i/d_{model}}}\right) \\
+        PE_{(pos, 2i+1)} &= \cos\left(\dfrac{pos}{10000^{2i/d_{model}}}\right)
+    \end{align}
+    Cách biểu diễn này cho phép mô hình dễ dàng học được các vị trí tương đối giữa các từ, bởi vì với bất kỳ khoảng lệch cố định $k$ nào, $PE_{pos+k}$ đều có thể biểu diễn dưới dạng hàm tuyến tính của $PE_{pos}$.
+\end{itemize}
+
+\subsection{Tại sao lựa chọn cơ chế Self-Attention?}
+\label{subsec:why-self-attention}
+
+Trong bài báo, các tác giả đã thực hiện một phân tích định lượng chặt chẽ để chứng minh sự vượt trội của Self-Attention so với RNN và CNN. Phân tích tập trung vào ba tiêu chí then chốt được thể hiện trong bảng \ref{tab:layer_comparison}:
+
+\begin{table}[htbp]
+    \centering
+    \caption{So sánh độ phức tạp tính toán và độ dài đường truyền tín hiệu giữa các loại tầng ($n$ là độ dài chuỗi, $d$ là số chiều biểu diễn, $k$ là kích thước kernel của tích chập, và $r$ là kích thước vùng lân cận trong restricted attention.)}
+    \label{tab:layer_comparison}
+    \resizebox{\linewidth}{!}{%
+    \begin{tabular}{|l|c|c|c|}
+        \hline
+        \textbf{Loại tầng} & \textbf{Độ phức tạp mỗi lớp} & \textbf{Số phép tính tuần tự} & \textbf{Đường truyền tối đa} \\
+        \hline
+        \textbf{Self-Attention} & $\mathcal{O}(n^2 \cdot d)$ & $\mathcal{O}(1)$ & $\mathcal{O}(1)$ \\
+        \textbf{Recurrent (RNN/LSTM)} & $\mathcal{O}(n \cdot d^2)$ & $\mathcal{O}(n)$ & $\mathcal{O}(n)$ \\
+        \textbf{Convolutional (CNN)} & $\mathcal{O}(k \cdot n \cdot d^2)$ & $\mathcal{O}(1)$ & $\mathcal{O}(\log_k(n))$ \\
+        \textbf{Self-Attention (restricted)} & $\mathcal{O}(r \cdot n \cdot d)$ & $\mathcal{O}(1)$ & $\mathcal{O}(n/r)$ \\
+        \hline
+    \end{tabular}%
+    }
+\end{table}
+
+Ba kết luận quan trọng được rút ra từ phân tích trên:
+\begin{enumerate}[leftmargin=1.5em]
+    \item Độ dài đường truyền thông tin tối đa: Để học sự phụ thuộc tầm xa giữa hai từ bất kỳ, đường truyền thông tin giữa chúng càng ngắn thì việc tối ưu hóa gradient càng hiệu quả. Trong khi RNN đòi hỏi đường truyền có độ dài $\mathcal{O}(n)$ và CNN là $\mathcal{O}(\log_k n)$, Self-Attention kết nối trực tiếp mọi vị trí chỉ qua duy nhất một bước $\mathcal{O}(1)$.
+    \item Mức độ tuần tự tối thiểu: Self-Attention đạt mức $\mathcal{O}(1)$, đồng nghĩa với việc toàn bộ chuỗi có thể được xử lý song song tức thì trên GPU, xóa bỏ hoàn toàn nút thắt tuần tự $\mathcal{O}(n)$ của RNN.
+    \item Độ phức tạp tính toán: Trong hầu hết các bài toán xử lý văn bản thực tế, độ dài chuỗi $n$ (thường từ vài chục đến vài trăm token) nhỏ hơn đáng kể so với số chiều biểu diễn $d$ (thường là $512$ hoặc lớn hơn). Do đó, chi phí tính toán $\mathcal{O}(n^2 \cdot d)$ của Self-Attention thấp hơn đáng kể so với $\mathcal{O}(n \cdot d^2)$ của RNN.
+\end{enumerate}
+
+\subsection{Đóng góp chính và kết quả thực nghiệm}
+\label{subsec:contributions-results}
+
+Công trình "Attention Is All You Need" mang lại những đóng góp nền tảng và thiết lập các cột mốc thực nghiệm đáng kinh ngạc tại thời điểm công bố:
+\begin{enumerate}[leftmargin=1.5em]
+    \item Thiết lập kỷ lục chất lượng dịch máy (SOTA):
+    \begin{itemize}
+        \item Trên tập dữ liệu chuẩn WMT 2014 English-to-German, mô hình Transformer (Big) đạt điểm BLEU là 28.4, vượt qua toàn bộ các mô hình đơn lẻ và ensemble tốt nhất trước đó hơn 2.0 điểm BLEU.
+        \item Trên tập dữ liệu WMT 2014 English-to-French, mô hình đạt 41.8 BLEU, lập kỷ lục SOTA đơn mô hình mới với chất lượng dịch vượt trội.
+    \end{itemize}
+
+    \item Rút ngắn vượt bậc thời gian và chi phí huấn luyện:
+    Nhờ khả năng song song hóa triệt để, mô hình Transformer Base chỉ cần huấn luyện trong 12 giờ trên 8 GPU NVIDIA P100. Phiên bản Transformer Big chỉ mất 3.5 ngày huấn luyện ($4.1 \times 10^{18}$ FLOPs), chỉ bằng một phần nhỏ chi phí so với các mô hình cạnh tranh đương thời (vốn phải mất hàng tuần huấn luyện trên hạ tầng lớn).
+
+    \item Khả năng tổng quát hóa xuất sắc (Generalization):
+    Tác giả đã áp dụng thành công Transformer vào bài toán phân tích cú pháp thành phần tiếng Anh trên tập Penn Treebank. Mặc dù không được thiết kế chuyên biệt hay bổ sung các tri thức ngữ pháp đặc thù, mô hình vẫn đạt điểm $F_1 = 92.7$ (trong chế độ bán giám sát), vượt trội hơn nhiều mô hình được tinh chỉnh sâu. Điều này chứng minh kiến trúc Transformer có tính khái quát rất cao và không bị giới hạn trong bài toán dịch máy.
+\end{enumerate}
+
+Dựa trên những ưu điểm vượt trội về mặt lý thuyết và thực nghiệm nêu trên, trong phần tiếp theo, chúng tôi sẽ trình bày chi tiết về kiến trúc toán học, luồng xử lý tensor cũng như các thuật toán mã giả hiện thực hóa toàn bộ mô hình Transformer này.
