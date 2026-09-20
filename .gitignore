@@ -5,3 +5,4 @@ test.py
 tokenizer/
 weights/
 run/
+weights_debug/
