@@ -44,4 +44,4 @@
 - Tranformer: 20/9
 - Huy + Tri: Viết trước báo cáo đến ngày 20/9
 
-# Lịch họp tiếp theo: 8h - 9h 13/9
+# Lịch họp tiếp theo: 8h - 9h 20/9
