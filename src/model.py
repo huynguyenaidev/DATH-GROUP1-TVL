@@ -32,11 +32,11 @@ class PositionEncoding(nn.Module):
         pe = pe.unsqueeze(0) # return (1 x seq_len x d_model)
 
         # save the pe in the buffer of model
-        self.register_buffer('position_encod', pe)
+        self.register_buffer('position_encoded', pe)
 
     def forward(self, x):
         # Appy to every word inside the sentence 
-        x = x + (self.pe[:, :x.shape[1], :]).requires_grad_(False) # Not learn during train processing
+        x = x + (self.position_encoded[:, :x.shape[1], :]).requires_grad_(False) # Not learn during train processing
         return self.droupout(x)
 
 
@@ -195,7 +195,7 @@ class Transformer(nn.Module):
         return self.encoder(src, encode_mask)
 
     def decode(self, encode_out, encode_mask, targ, decode_mask):
-        targ = self.targ_embedding(self.targ_embedding)
+        targ = self.targ_embedding(targ)
         targ = self.targ_pos(targ)
         return self.decoder(targ, encode_out, encode_mask, decode_mask)
 

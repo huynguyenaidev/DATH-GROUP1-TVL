@@ -16,9 +16,16 @@ from model import transformer_building
 from config import get_config, get_weights_file_path
 
 from tqdm import tqdm
-def get_all_sen(ds, lang):
+import warnings
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from data.download import load_iwslt_data
+def get_all_sen(ds, lang_key):
     for item in ds:
-        yield item['translation'][lang]
+        yield item[lang_key]
 
 def get_tokenizer(config, ds, lang):
     tokenizer_path = Path(config['tokenizer_file'].format(lang))
@@ -27,31 +34,48 @@ def get_tokenizer(config, ds, lang):
         tokenizer.pre_tokenizer = Whitespace()
         trainer = WordLevelTrainer(special_tokens=['[UNK]', '[PAD]', '[SOS]', '[EOS]'], min_frequency=2)
         tokenizer.train_from_iterator(get_all_sen(ds, lang), trainer=trainer)
+        Path('tokenizer').mkdir(parents=True,exist_ok=True)
         tokenizer.save(str(tokenizer_path))
     else:
         tokenizer = Tokenizer.from_file(str(tokenizer_path))
     return tokenizer
 
 def get_ds(config):
-    ds_raw = load_dataset('opus_books', f'{config['lang_src']}-{config['lang_targ']}',split='train')
+    raw_splits = load_iwslt_data()
 
+    train_raw = raw_splits['train']
+    val_raw = raw_splits['validation']
+
+    if config['debug']:
+        train_raw = train_raw[:200]
+        val_raw = val_raw[:max(10,20)]
+
+    
     # Build tokenizer
-    tokenizer_src = get_tokenizer(config, ds_raw, config['lang_src'])
-    tokenizer_targ = get_tokenizer(config, ds_raw, config['lang_targ'])
+    tokenizer_src = get_tokenizer(config, train_raw, 'src')
+    tokenizer_targ = get_tokenizer(config, train_raw, 'tgt')
     # Train/Validation = 9/1
-    train_ds_size = int(0.9*len(ds_raw))
-    val_ds_size = len(ds_raw) - train_ds_size
-    train_ds_raw, val_ds_raw = random_split(ds_raw, [train_ds_size, val_ds_size])
+    # train_ds_size = int(0.9*len(ds_raw))
+    # val_ds_size = len(ds_raw) - train_ds_size
+    # train_ds_raw, val_ds_raw = random_split(ds_raw, [train_ds_size, val_ds_size])
 
-    train_ds = BilingualDataset(train_ds_raw, tokenizer_src, tokenizer_targ, config['lang_src'], config['lang_targ'], config['seq_len'])
-    val_ds = BilingualDataset(val_ds_raw, tokenizer_src, tokenizer_targ, config['lang_src'], config['lang_targ'], config['seq_len'])
+    train_ds = BilingualDataset(
+        train_raw, tokenizer_src, tokenizer_targ, 
+        config['lang_src'], config['lang_targ'], config['seq_len']
+    )
+    val_ds = BilingualDataset(
+        val_raw, tokenizer_src, tokenizer_targ, 
+        config['lang_src'], config['lang_targ'], config['seq_len']
+    )
+
+    
 
     max_len_src = 0
     max_len_targ = 0
 
-    for item in ds_raw:
-        src_ids = tokenizer_src.encode(item['translation'][config['lang_src']]).ids
-        targ_ids = tokenizer_targ.encode(item['translation'][config['lang_targ']]).ids
+    for item in train_raw:
+        src_ids = tokenizer_src.encode(item['src']).ids
+        targ_ids = tokenizer_targ.encode(item['tgt']).ids
         max_len_src = max(max_len_src, len(src_ids))
         max_len_targ = max(max_len_targ, len(targ_ids))
 
@@ -91,7 +115,7 @@ def train_model(config):
 
     loss_fn = nn.CrossEntropyLoss(ignore_index=tokenizer_src.token_to_id('[PAD]'), label_smoothing=0.1).to(device)
 
-    for epoch in range(initial_epoch, config['num_epoch']):
+    for epoch in range(initial_epoch, config['num_epochs']):
         model.train()
         batch_iterator = tqdm(train_dataloader, desc=f"Processing epoch{epoch}")
 
@@ -108,35 +132,100 @@ def train_model(config):
             projection_output = model.project(decoder_output) # b x seq_len x targ_vocab_size
 
             label = batch['label'].to(device) # b x seq_len
+            # b x seq_len x targ_vocab_size - > b x seq x targ_vocab_size
+            loss = loss_fn(projection_output.view(-1, tokenizer_targ.get_vocab_size()), label.view(-1))
+            batch_iterator.set_postfix({f"loss": f"{loss.item():6.3f}"})
 
-            loss = loss_fn(projection_output.view(-1, tokenizer_targ.get_vocab_size()))
+            writer.add_scalar('train loss', loss.item(), global_step)
+            writer.flush()
 
+            loss.backward()
+            optimizer.step()
+            optimizer.zero_grad()
+            global_step += 1
 
+        # Run evaluation
+        run_evaluation(model, val_dataloader, tokenizer_src, tokenizer_targ, config['seq_len'], device, lambda x: batch_iterator.write(x), global_step, writer)
+        model_filename = get_weights_file_path(config, f'{epoch:2d}')
+        torch.save({
+            'epoch': epoch,
+            'model_state_dict': model.state_dict(),
+            'optimizer_state_dict': optimizer.state_dict(),
+            'global_step': global_step
+
+        }, model_filename)
+
+def greedy_decode(model, src, src_mask, tokenizer_src, tokenizer_targ, max_len, device):
+    sos_idx = tokenizer_src.token_to_id('[SOS]')
+    eos_idx = tokenizer_src.token_to_id('[EOS]')
+
+    # Precompute ehe encoder output and reuse for every token from the decoder
+    encoder_output = model.encode(src, src_mask)
+
+    # Initialize the decoder input with the sos token
+    decoder_input = torch.empty(1,1).fill_(sos_idx).type_as(src).to(device)
+
+    while True:
+        if decoder_input.size(1) == max_len:
+            break
+
+        decoder_mask = causual_mask(decoder_input.size(1)).type_as(src_mask).to(device)
+
+        # Caculate the output of the decoder
+        out = model.decode(encoder_output, src_mask, decoder_input, decoder_mask)
+
+        # Return the probabilyty of 
+        prob = model.project(out[:,-1])
+
+        # select the token with the max prob
+        _, next_word = torch.max(prob, dim=1)
+
+        decoder_input = torch.cat([decoder_input, torch.empty(1,1).type_as(src).fill_(next_word.item()).to(device)], dim=1)
+
+        if next_word == eos_idx:
+            break
+    return decoder_input.squeeze(0) #b x 1 x len_out
+    
+def run_evaluation(model, validation_ds, tokenizer_src, tokenizer_targ, max_len, device, print_msg, global_state, writer, num_example=2):
+    model.eval()
+    count = 0
+
+    source_text = []
+    excepted = []
+    predicted = []
+
+    console_width = 80
+    with torch.no_grad():
+        for batch in validation_ds:
+            count+=1
+            encoder_input = batch['encoder_input'].to(device)
+            encoder_mask = batch['encoder_mask'].to(device)
+
+            assert encoder_input.size(0) == 1
+            model_output = greedy_decode(model,encoder_input,encoder_mask, tokenizer_src, tokenizer_targ, max_len, device)
+
+            src_text = batch['src_text'][0]
+            targ_text = batch['targ_text'][0]
+            model_out_text = tokenizer_targ.decode(model_output.detach().cpu().numpy())
+
+            source_text.append(src_text)
+            excepted.append(targ_text)
+            predicted.append(model_out_text)
+
+            print_msg('-'*console_width)
+            print_msg(f"Source: {src_text}")
+            print_msg(f"Target: {targ_text}")
+            print_msg(f"Predict: {model_out_text}")
+            if count == num_example:
+                break
+    # If want to calculate the metric can use
+    if writer:
+        # ^^ later Torch.metrics
+        pass
+           
 if __name__ == '__main__':
-    sentences = [
-        "Hello world",
-        "To day is saturday",
-        "Go to school"
-    ]
+    warnings.filterwarnings('ignore')
+    config = get_config(True)
+    train_model(config)
 
-    tokenizer = Tokenizer(WordLevel(unk_token='[UNK]'))
-    tokenizer.pre_tokenizer = Whitespace()
-    trainer = WordLevelTrainer(special_tokens=['[UNK]', '[PAD]', '[SOS]', '[EOS]'], min_frequency=1)
-
-    tokenizer.train_from_iterator(sentences, trainer=trainer)
-
-    vocab = tokenizer.get_vocab()
-    print("Vocab list")
-    for word, idx in vocab.items():
-        print(f"ID: {idx}-> word: {word}")
-
-    test_sentences = "to day is sunday"
-    encode = tokenizer.encode(test_sentences)
-
-    print("original:", test_sentences)
-    print("token:", encode.tokens)
-    print("ids:", encode.ids)
-
-    decode = tokenizer.decode(encode.ids)
-    print("decode_text:", decode)
 
