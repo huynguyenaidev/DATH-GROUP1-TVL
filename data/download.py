@@ -203,8 +203,6 @@ def download_iwslt15_files(target_dir: Path):
             print(f"Đã lưu: {file_path}")
 
 if __name__ == "__main__":
-    data_dir = "data/iwslt15_en_vi"
-    #download_iwslt15_files(data_dir)
-    loaded_data = load_iwslt_data(data_dir=data_dir)
+    loaded_data = load_iwslt_data()
     print_stats(loaded_data)
     print(loaded_data["train"][0])

@@ -31,7 +31,8 @@ def get_config(debug: bool=False):
         'model_filename': 'transformer',
         'preload': None,
         'tokenizer_file': 'tokenizer_{0}.json',
-        'experiment_name': 'run/transformer'
+        'experiment_name': 'run/transformer',
+        'debug':debug
     }
 def get_weights_file_path(config, epoch: str):
     model_folder  = config['model_folder']

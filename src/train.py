@@ -225,7 +225,7 @@ def run_evaluation(model, validation_ds, tokenizer_src, tokenizer_targ, max_len,
            
 if __name__ == '__main__':
     warnings.filterwarnings('ignore')
-    config = get_config(True)
+    config = get_config(False)
     train_model(config)
 
 
