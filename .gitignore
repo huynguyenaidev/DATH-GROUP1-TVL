@@ -6,7 +6,6 @@
 
 # Python virtual environments
 **/.venv
-test.py
 **__pycache__/
 .vscode/
 .cph/
