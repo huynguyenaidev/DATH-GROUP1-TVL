@@ -69,6 +69,15 @@ def run_test(epoch: str = "0", debug: bool = False):
     if not Path(model_path).exists():
         raise FileNotFoundError(f"Could not found: {model_path}")
 
+    checkpoint = torch.load(model_path, map_location=device)
+
+    if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
+        model.load_state_dict(checkpoint["model_state_dict"])
+    else:
+        model.load_state_dict(checkpoint)
+
+    model.eval()
+
     # BLEU score
     bleu_metric = BLEUScore(n_gram=4, smooth=True)
     bleu_metric.reset()
