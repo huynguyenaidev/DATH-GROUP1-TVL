@@ -1,0 +1,6 @@
+{
+  "input_sha256": "1755b7bc6ac2ed9cd89e77bbd80a09446eff66aac4e25ae5e7aed25e8c0d1f5a",
+  "scores_sha256": "1f9714e40262048d80a242d080ff33c587b523b1e8b13c1f03c30a84cc92a34c",
+  "row_count": 130352,
+  "model": "sentence-transformers/LaBSE"
+}
