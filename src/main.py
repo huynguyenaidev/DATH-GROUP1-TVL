@@ -105,6 +105,7 @@ def transfomer(cfg):
     BLEU_score.append(run_test(src_tokenizer=src_tokenizer, cfg=cfg, tgt_tokenizer=tgt_tokenizer, epoch=epoch_min_valid_loss, dataloader=test_loader, n_gram=1))
     BLEU_score.append(run_test(src_tokenizer=src_tokenizer, cfg=cfg, tgt_tokenizer=tgt_tokenizer, epoch=epoch_min_valid_loss, dataloader=test_loader, n_gram=2))
     BLEU_score.append(run_test(src_tokenizer=src_tokenizer, cfg=cfg, tgt_tokenizer=tgt_tokenizer, epoch=epoch_min_valid_loss, dataloader=test_loader, n_gram=4))
+    return BLEU_score
 
 if __name__ == "__main__":
     args = parse_args()
