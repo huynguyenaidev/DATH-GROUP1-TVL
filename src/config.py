@@ -1,41 +1,53 @@
+import os
+import torch
 from pathlib import Path
 
-def get_config(debug: bool=False):
-    if debug:
-        return {
-            'batch_size': 8,
-            'num_epochs': 2,
-            'lr': 1e-5,
-            'seq_len': 350,
-            'd_model': 512,
-            'lang_src': 'en',
-            'lang_targ': 'vi',
-            'dataset_script': 'data/mt_eng_vietnamese.py',
-            'model_folder': 'weights_debug',
-            'model_filename': 'transformer_debug',
-            'preload': None,
-            'tokenizer_file': 'tokenizer/tokenizer_{0}_debug.json',
-            'experiment_name': 'run/transformer_debug',
-            'debug':debug
-        }
-    return {
-        'batch_size': 8,
-        'num_epochs': 20,
-        'lr': 1e-5,
-        'seq_len': 350,
-        'd_model': 512,
-        'lang_src': 'en',
-        'lang_targ': 'vi',
-        'dataset_script': 'data/mt_eng_vietnamese.py',
-        'model_folder': 'weights',
-        'model_filename': 'transformer',
-        'preload': None,
-        'tokenizer_file': 'tokenizer_{0}.json',
-        'experiment_name': 'run/transformer',
-        'debug':debug
-    }
-def get_weights_file_path(config, epoch: str):
-    model_folder  = config['model_folder']
-    model_basename = config['model_filename']
-    model_filename = f"{model_basename}{epoch}.pt"
-    return str(Path('.')/model_folder/model_filename)
+class Config:
+    seed = 42
+
+    max_seq_len = 64
+    batch_size = 32
+    epoch = 25
+    num_workers = 0
+
+    d_model = 384
+    dropout = 0.15
+    h = 8
+    dff = 1536
+    N = 4
+
+    beta1 = 0.9
+    beta2 = 0.98
+    eps = 1e-9
+    accum_steps = 4
+    warmup_steps = 3000
+
+    root_data_path = Path("data/iwslt15_en_vi")
+    tokenizer_root_path = Path("tokenizer")
+    weight_dir = Path("weights")
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    def update(self, **kwargs):
+        for k, v in kwargs.items():
+            if v == None:
+                continue
+            if hasattr(self, k):
+                setattr(self, k, v)
+            else:
+                raise ValueError(f"Tham số không hợp lệ: {k}")
+        assert self.d_model % self.h == 0, "d_model phải chia hết cho h"
+        seed_everything(self.seed)
+
+    def get_weights_file_path(self, epoch: str):
+        p = self.weight_dir / f"{self.max_seq_len}_{self.batch_size}_{self.h}_{self.dff}_{self.N}"
+        p.mkdir(parents=True, exist_ok=True)
+        return p / f"{epoch}.pt"
+
+def seed_everything(seed: int = 42):
+    os.environ['PYTHONHASHSEED'] = str(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False

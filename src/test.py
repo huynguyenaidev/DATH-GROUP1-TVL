@@ -1,130 +1,100 @@
+import os
 import sys
+
+curr_dir = os.path.dirname(os.path.abspath(__file__))
+parent_dir = os.path.dirname(curr_dir)
+if parent_dir not in sys.path:
+    sys.path.insert(0, parent_dir)
+
 import torch
-import warnings
-from pathlib import Path
-from tokenizers import Tokenizer
-from dataset import BilingualDataset
-from torch.utils.data import DataLoader
-from torchmetrics import BLEUScore
+from src.config import *
+from src.model import *
+from torchmetrics.text import BLEUScore
 from tqdm import tqdm
-from model import transformer_building
-from config import get_config, get_weights_file_path
-from train import greedy_decode
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT_DIR))
+def greedy_decode(model, src, src_mask, tokenizer_targ, cfg):
+    # Lấy token [SOS] và [EOS] từ tokenizer đích (Target) vì decoder sinh từ trong ngôn ngữ đích
+    sos_idx = tokenizer_targ.token_to_id('[SOS]')
+    eos_idx = tokenizer_targ.token_to_id('[EOS]')
+    pad_idx = tokenizer_targ.token_to_id('[PAD]')
 
-from data.download import load_iwslt_data
+    # Tính toán trước output của Encoder và tái sử dụng cho từng bước Decode
+    batch_size = src.size(0)
+    encoder_output = model.encode(src, src_mask)
 
+    # Khởi tạo chuỗi đầu vào của Decoder với token [SOS]
+    decoder_input = torch.full((batch_size, 1), sos_idx, dtype=torch.long, device=cfg.device)
+    finished = torch.zeros(batch_size, dtype=torch.bool, device=cfg.device)
 
-def run_test(epoch: str = "0", debug: bool = False):
-    # Device chay test
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"Device: {device}")
+    while True:
+        if decoder_input.size(1) == cfg.max_seq_len:
+            break
 
-    # Load config
-    config = get_config(debug)
+        # Tạo trực tiếp ma trận tam giác dưới (causal mask) khớp kiểu dữ liệu và device
+        seq_len = decoder_input.size(1)
+        causal_mask = torch.tril(torch.ones((1, 1, seq_len, seq_len), dtype=torch.bool, device=cfg.device))
+        decoder_pad_mask = (decoder_input != pad_idx).unsqueeze(1).unsqueeze(2)
+        decoder_mask = causal_mask & decoder_pad_mask
 
-    tokenizer_src_path = Path(config["tokenizer_file"].format('src'))
-    if not tokenizer_src_path.exists():
-        raise FileNotFoundError(f"Could not found: {tokenizer_src_path}")
-    tokenizer_src = Tokenizer.from_file(str(tokenizer_src_path))
+        # Tính toán output của Decoder
+        out = model.decode(encoder_output, decoder_input, src_mask, decoder_mask)
+        prob = model.project(out[:, -1])
+        next_word = torch.argmax(prob, dim=1)
 
-    tokenizer_tgt_path = Path(config["tokenizer_file"].format('tgt'))
-    if not tokenizer_src_path.exists():
-        raise FileNotFoundError(f"Could not found: {tokenizer_tgt_path}")
-    tokenizer_tgt = Tokenizer.from_file(str(tokenizer_tgt_path))
+        next_word = torch.where(finished, pad_idx, next_word)
+        decoder_input = torch.cat([decoder_input, next_word.unsqueeze(1)], dim=1)
 
-    test_data = load_iwslt_data()['test']
-    if debug:
-        test_data = test_data[:50]
+        finished |= (next_word == eos_idx)
+        if finished.all():
+            break
 
-    test_ds = BilingualDataset(
-        test_data,
-        tokenizer_src,
-        tokenizer_tgt,
-        config['lang_src'],
-        config['lang_targ'],
-        config['seq_len']
-    )
+    return decoder_input.squeeze(0) if batch_size == 1 else decoder_input
 
-    test_loader = DataLoader(test_ds, batch_size=1, shuffle=False)
-    model = transformer_building(
-        tokenizer_src.get_vocab_size(),
-        tokenizer_tgt.get_vocab_size(),
-        config['seq_len'],
-        config['seq_len'],
-        config['d_model']
-    ).to(device)
-    
-    model_path = get_weights_file_path(config, epoch)
-    if not Path(model_path).exists():
-        try:
-            model_path_spaced = get_weights_file_path(config, f"{int(epoch):2d}")
-            if Path(model_path_spaced).exists():
-                model_path = model_path_spaced
-        except ValueError:
-            pass
+def run_test(model = None, src_tokenizer = None, cfg = None, tgt_tokenizer = None, epoch: int = 0, dataloader = None, n_gram: int = 4):
+    eval_model = model
+    if eval_model is None:
+        if epoch is not None:
+            model_path = cfg.get_weights_file_path(epoch)
 
-    if not Path(model_path).exists():
-        raise FileNotFoundError(f"Could not found: {model_path}")
+        eval_model = Transformer(src_tokenizer, tgt_tokenizer, cfg).to(cfg.device)
+        checkpoint = torch.load(model_path, map_location=cfg.device)
+        if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
+            eval_model.load_state_dict(checkpoint["model_state_dict"])
+        else:
+            eval_model.load_state_dict(checkpoint)
 
-    checkpoint = torch.load(model_path, map_location=device)
+    eval_model.eval()
 
-    if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
-        model.load_state_dict(checkpoint["model_state_dict"])
-    else:
-        model.load_state_dict(checkpoint)
-
-    model.eval()
-
-    # BLEU score
-    bleu_metric = BLEUScore(n_gram=4, smooth=True)
+    bleu_metric = BLEUScore(n_gram=n_gram, smooth=True)
     bleu_metric.reset()
-    samples_to_save = []
 
     with torch.no_grad():
-        for i, batch in enumerate(tqdm(test_loader, desc="Đang đánh giá")):
-            encoder_input = batch['encoder_input'].to(device)
-            encoder_mask = batch['encoder_mask'].to(device)
+        for batch in dataloader:
+            encoder_inputs = batch['encoder_input'].to(cfg.device, non_blocking=True)
+            encoder_masks = batch['encoder_mask'].to(cfg.device, non_blocking=True)
+            targ_texts = batch['targ_text']
 
-            # Chạy Greedy Decode
-            model_output = greedy_decode(
-                model,
-                encoder_input,
-                encoder_mask,
-                tokenizer_src,
-                tokenizer_tgt,
-                config['seq_len'],
-                device
-            )
 
-            # Giải mã IDs ra câu chữ (loại bỏ token đặc biệt)
-            pred_text = tokenizer_tgt.decode(
-                model_output.detach().cpu().numpy(),
-                skip_special_tokens=True
-            ).strip()
+            with torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16):
+                batch_outputs = greedy_decode(
+                    eval_model,
+                    encoder_inputs,
+                    encoder_masks,
+                    tgt_tokenizer,
+                    cfg
+                )
 
-            src_text = batch['src_text'][0].strip()
-            targ_text = batch['targ_text'][0].strip()
+                if batch_outputs.dim() == 1:
+                    batch_outputs = batch_outputs.unsqueeze(0)
 
-            # TorchMetrics yêu cầu:
-            # - preds: List[str] -> [pred_text]
-            # - targets: List[List[str]] -> [[targ_text]]
-            bleu_metric.update([pred_text], [[targ_text]])
-
-            # Lưu lại mẫu để in ra file
-            samples_to_save.append({
-                "index": i + 1,
-                "src": src_text,
-                "ref": targ_text,
-                "pred": pred_text
-            })
-    
+                batch_preds = [
+                    text.strip() for text in tgt_tokenizer.decode_batch(
+                        batch_outputs.cpu().tolist(), skip_special_tokens=True
+                    )
+                ]
+                batch_targets = [[t.strip()] for t in targ_texts]
+            
+            bleu_metric.update(batch_preds, batch_targets)
 
     bleu_score = bleu_metric.compute().item() * 100
     return bleu_score
-
-if __name__ == "__main__":
-    warnings.filterwarnings("ignore")
-    print(f"BLEU Score: {run_test("0", True)}")
