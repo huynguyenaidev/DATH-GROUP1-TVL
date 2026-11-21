@@ -30,7 +30,7 @@ def train(model, tgt_tokenizer, loss_fn, optimizer, batch_iter, cfg):
         tgt_mask = batch["decoder_mask"].to(cfg.device, non_blocking=True)
         label = batch["label"].to(cfg.device, non_blocking=True)
 
-        with torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16):
+        with torch.amp.autocast(device_type=cfg.device.type, dtype=torch.bfloat16, enabled=(cfg.device.type == "cuda")):
             encoder_output = model.encode(encoder_input, src_mask)
             decoder_output = model.decode(encoder_output, decoder_input, src_mask, tgt_mask)
             output = model.project(decoder_output)
@@ -72,7 +72,7 @@ def eval(model, dataloader, loss_fn, cfg):
             decoder_mask = batch['decoder_mask'].to(cfg.device, non_blocking = True)
             label = batch['label'].to(cfg.device, non_blocking = True)
 
-            with torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16):
+            with torch.amp.autocast(device_type=cfg.device.type, dtype=torch.bfloat16, enabled=(cfg.device.type == "cuda")):
                 encoder_output = model.encode(encoder_input, encoder_mask)
                 decoder_output = model.decode(encoder_output, decoder_input, encoder_mask, decoder_mask)
                 logits = model.project(decoder_output)

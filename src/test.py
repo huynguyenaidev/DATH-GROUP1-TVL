@@ -57,7 +57,7 @@ def run_test(model = None, src_tokenizer = None, cfg = None, tgt_tokenizer = Non
             model_path = cfg.get_weights_file_path(epoch)
 
         eval_model = Transformer(src_tokenizer, tgt_tokenizer, cfg).to(cfg.device)
-        checkpoint = torch.load(model_path, map_location=cfg.device)
+        checkpoint = torch.load(model_path, map_location=cfg.device, weights_only=True)
         if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
             eval_model.load_state_dict(checkpoint["model_state_dict"])
         else:
@@ -75,7 +75,7 @@ def run_test(model = None, src_tokenizer = None, cfg = None, tgt_tokenizer = Non
             targ_texts = batch['targ_text']
 
 
-            with torch.amp.autocast(device_type="cuda", dtype=torch.bfloat16):
+            with torch.amp.autocast(device_type=cfg.device.type, dtype=torch.bfloat16, enabled=(cfg.device.type == "cuda")):
                 batch_outputs = greedy_decode(
                     eval_model,
                     encoder_inputs,
