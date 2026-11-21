@@ -15,6 +15,8 @@ class Config:
     h = 8
     dff = 1024
     N = 4
+    use_pe = True
+    pre_norm = False
 
     beta1 = 0.9
     beta2 = 0.98
@@ -40,7 +42,12 @@ class Config:
         seed_everything(self.seed)
 
     def get_weights_file_path(self, epoch: str):
-        p = self.weight_dir / f"{self.max_seq_len}_{self.batch_size}_{self.h}_{self.dff}_{self.N}"
+        name = f"{self.d_model}_{self.max_seq_len}_{self.batch_size}_{self.h}_{self.dff}_{self.N}"
+        if not self.use_pe:
+            name += "_no_pe"
+        if self.pre_norm:
+            name += "_pre_norm"
+        p = self.weight_dir / name
         p.mkdir(parents=True, exist_ok=True)
         return p / f"{epoch}.pt"
 

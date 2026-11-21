@@ -25,10 +25,11 @@ class Embedding(nn.Module):
 class PositionalEncoding(nn.Module):
     Positional_Encoding: torch.Tensor
 
-    def __init__(self, max_seq_len: int, d_model: int, dropout: float):
+    def __init__(self, max_seq_len: int, d_model: int, dropout: float, use_pe: bool = True):
         super().__init__()
         self.max_seq_len = max_seq_len
         self.d_model = d_model
+        self.use_pe = use_pe
         pe = torch.zeros(max_seq_len, d_model)
         position = torch.arange(0, max_seq_len, dtype=torch.float).unsqueeze(1)
         div_term = torch.exp(torch.arange(0, d_model, 2, dtype=torch.float) * (-math.log(10000.0) / d_model))
@@ -39,7 +40,8 @@ class PositionalEncoding(nn.Module):
         self.dropout = nn.Dropout(dropout)
 
     def forward(self, x):
-        x = x + self.Positional_Encoding[:, :x.shape[1], :]
+        if self.use_pe:
+            x = x + self.Positional_Encoding[:, :x.shape[1], :]
         x = self.dropout(x)
         return x
 
@@ -102,8 +104,9 @@ class Residual(nn.Module):
         return self.norm(x + self.dropout(y))
 
 class EncoderLayer(nn.Module):
-    def __init__(self, d_model: int, dff: int, h: int, dropout: float):
+    def __init__(self, d_model: int, dff: int, h: int, dropout: float, pre_norm: bool = False):
         super().__init__()
+        self.pre_norm = pre_norm
         self.selfAttention = MultiHeadAttention(d_model, h, dropout)
         self.residual1 = Residual(d_model, dropout)
 
@@ -111,6 +114,13 @@ class EncoderLayer(nn.Module):
         self.residual2 = Residual(d_model, dropout)
 
     def forward(self, x, mask):
+        if self.pre_norm:
+            norm_x = self.residual1.norm(x)
+            y = self.selfAttention(norm_x, norm_x, norm_x, mask)
+            x = x + self.residual1.dropout(y)
+            y = self.feedForward(self.residual2.norm(x))
+            x = x + self.residual2.dropout(y)
+            return x
         y = self.selfAttention(x, x, x, mask)
         x = self.residual1(x, y)
         y = self.feedForward(x)
@@ -118,18 +128,22 @@ class EncoderLayer(nn.Module):
         return x
 
 class Encoder(nn.Module):
-    def __init__(self, N: int, d_model: int, dff: int, h: int, dropout: float):
+    def __init__(self, N: int, d_model: int, dff: int, h: int, dropout: float, pre_norm: bool = False):
         super().__init__()
-        self.stackEncoder = nn.ModuleList([EncoderLayer(d_model, dff, h, dropout) for _ in range(N)])
+        self.stackEncoder = nn.ModuleList([EncoderLayer(d_model, dff, h, dropout, pre_norm=pre_norm) for _ in range(N)])
+        self.final_norm = nn.LayerNorm(d_model) if pre_norm else None
 
     def forward(self, x, mask):
         for layer in self.stackEncoder:
             x = layer(x, mask)
+        if self.final_norm is not None:
+            x = self.final_norm(x)
         return x
 
 class DecoderLayer(nn.Module):
-    def __init__(self, d_model: int, dff: int, h: int, dropout: float):
+    def __init__(self, d_model: int, dff: int, h: int, dropout: float, pre_norm: bool = False):
         super().__init__()
+        self.pre_norm = pre_norm
         self.selfAttention = MultiHeadAttention(d_model, h, dropout)
         self.residual1 = Residual(d_model, dropout)
 
@@ -140,6 +154,17 @@ class DecoderLayer(nn.Module):
         self.residual3 = Residual(d_model, dropout)
 
     def forward(self, encoder_output, output, src_mask, tgt_mask):
+        if self.pre_norm:
+            norm_out = self.residual1.norm(output)
+            x = self.selfAttention(norm_out, norm_out, norm_out, tgt_mask)
+            y = output + self.residual1.dropout(x)
+
+            x = self.crossAttention(self.residual2.norm(y), encoder_output, encoder_output, src_mask)
+            y = y + self.residual2.dropout(x)
+
+            x = self.feedForward(self.residual3.norm(y))
+            return y + self.residual3.dropout(x)
+
         x = self.selfAttention(output, output, output, tgt_mask)
         y = self.residual1(output, x)
 
@@ -152,13 +177,16 @@ class DecoderLayer(nn.Module):
         return x
         
 class Decoder(nn.Module):
-    def __init__(self, N: int, d_model: int, dff: int, h: int, dropout: float):
+    def __init__(self, N: int, d_model: int, dff: int, h: int, dropout: float, pre_norm: bool = False):
         super().__init__()
-        self.stackDecoder = nn.ModuleList([DecoderLayer(d_model, dff, h, dropout) for _ in range(N)])
+        self.stackDecoder = nn.ModuleList([DecoderLayer(d_model, dff, h, dropout, pre_norm=pre_norm) for _ in range(N)])
+        self.final_norm = nn.LayerNorm(d_model) if pre_norm else None
 
     def forward(self, encoder_output, output, src_mask, tgt_mask):
         for layer in self.stackDecoder:
             output = layer(encoder_output, output, src_mask, tgt_mask)
+        if self.final_norm is not None:
+            output = self.final_norm(output)
         return output
 
 class Projection(nn.Module):
@@ -170,14 +198,19 @@ class Projection(nn.Module):
         return self.projection(x)
 
 class Transformer(nn.Module):
-    def __init__(self, src_tokenizer, tgt_tokenizer, cfg):
+    def __init__(self, src_tokenizer, tgt_tokenizer, cfg, use_pe: bool | None = None, pre_norm: bool | None = None):
         super().__init__()
+        if use_pe is None:
+            use_pe = getattr(cfg, "use_pe", True)
+        if pre_norm is None:
+            pre_norm = getattr(cfg, "pre_norm", False)
+
         self.inputEmbedding = Embedding(src_tokenizer.get_vocab_size(), cfg.d_model, src_tokenizer.token_to_id('[PAD]'))
         self.outputEmbedding = Embedding(tgt_tokenizer.get_vocab_size(), cfg.d_model, tgt_tokenizer.token_to_id('[PAD]'))
-        self.positionalEncoding = PositionalEncoding(cfg.max_seq_len, cfg.d_model, cfg.dropout)
+        self.positionalEncoding = PositionalEncoding(cfg.max_seq_len, cfg.d_model, cfg.dropout, use_pe=use_pe)
 
-        self.encoder = Encoder(cfg.N, cfg.d_model, cfg.dff, cfg.h, cfg.dropout)
-        self.decoder = Decoder(cfg.N, cfg.d_model, cfg.dff, cfg.h, cfg.dropout)
+        self.encoder = Encoder(cfg.N, cfg.d_model, cfg.dff, cfg.h, cfg.dropout, pre_norm=pre_norm)
+        self.decoder = Decoder(cfg.N, cfg.d_model, cfg.dff, cfg.h, cfg.dropout, pre_norm=pre_norm)
         self.projection = Projection(cfg.d_model, tgt_tokenizer.get_vocab_size())
 
         for p in self.parameters():

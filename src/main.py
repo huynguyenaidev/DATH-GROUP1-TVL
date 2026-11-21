@@ -16,6 +16,7 @@ import src.train as training
 from src.test import *
 
 from tqdm import tqdm
+from tokenizers import Tokenizer
 from torch.utils.data import DataLoader
 
 def parse_args() -> argparse.Namespace:
@@ -32,6 +33,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--h", type=int, default=None)
     parser.add_argument("--dff", type=int, default=None)
     parser.add_argument("--N", type=int, default=None)
+    parser.add_argument("--no_pe", action="store_true")
+    parser.add_argument("--pre_norm", action="store_true")
 
     parser.add_argument("--beta1", type=float, default=None)
     parser.add_argument("--beta2", type=float, default=None)
@@ -55,11 +58,15 @@ def transformer(cfg):
     src_tok_path = cfg.tokenizer_root_path / "tokenizer_src.json"
     tgt_tok_path = cfg.tokenizer_root_path / "tokenizer_tgt.json"
 
-    src_tokenizer = build_bpe_tokenizer((item["src"] for item in data["train"]), vocab_size=16000)
-    src_tokenizer.save(str(src_tok_path))
+    if src_tok_path.exists() and tgt_tok_path.exists():
+        src_tokenizer = Tokenizer.from_file(str(src_tok_path))
+        tgt_tokenizer = Tokenizer.from_file(str(tgt_tok_path))
+    else:
+        src_tokenizer = build_bpe_tokenizer((item["src"] for item in data["train"]), vocab_size=16000)
+        src_tokenizer.save(str(src_tok_path))
 
-    tgt_tokenizer = build_bpe_tokenizer((item["tgt"] for item in data["train"]), vocab_size=12000)
-    tgt_tokenizer.save(str(tgt_tok_path))
+        tgt_tokenizer = build_bpe_tokenizer((item["tgt"] for item in data["train"]), vocab_size=12000)
+        tgt_tokenizer.save(str(tgt_tok_path))
 
     print(f"Kích thước từ vựng EN: {src_tokenizer.get_vocab_size()}")
     print(f"Kích thước từ vựng VI: {tgt_tokenizer.get_vocab_size()}")
@@ -92,15 +99,17 @@ def transformer(cfg):
         model.train()
         training.train(model, tgt_tokenizer, loss_fn, optimizer, batch_iterator, cfg)
 
+        model.eval()
+        valid_loss = training.eval(model, valid_loader, loss_fn, cfg)
+
         torch.save({
             'epoch': num_epoch,
             'model_state_dict': model.state_dict(),
             'optimizer_state_dict': optimizer.state_dict(),
-            'global_step': training.global_step
+            'global_step': training.global_step,
+            'train_loss': training.train_loss[-1],
+            'validation_loss': valid_loss
         }, cfg.get_weights_file_path(num_epoch))
-
-        model.eval()
-        training.eval(model, valid_loader, loss_fn, cfg)
 
     epoch_min_valid_loss = training.valid_loss.index(min(training.valid_loss)) + 1
     BLEU_score = []
@@ -123,6 +132,8 @@ if __name__ == "__main__":
         h = args.h,
         dff = args.dff,
         N = args.N,
+        use_pe = False if args.no_pe else None,
+        pre_norm = True if args.pre_norm else None,
     
         beta1 = args.beta1,
         beta2 = args.beta2,

@@ -9,8 +9,6 @@
 **__pycache__/
 .vscode/
 .cph/
-tokenizer/
-weights/
 run/
 weights_debug/
 
