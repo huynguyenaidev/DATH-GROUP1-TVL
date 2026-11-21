@@ -7,20 +7,20 @@ class Config:
 
     max_seq_len = 64
     batch_size = 32
-    epoch = 25
+    epoch = 30
     num_workers = 0
 
-    d_model = 384
+    d_model = 256
     dropout = 0.15
     h = 8
-    dff = 1536
+    dff = 1024
     N = 4
 
     beta1 = 0.9
     beta2 = 0.98
     eps = 1e-9
     accum_steps = 4
-    warmup_steps = 3000
+    warmup_steps = 2000
 
     root_data_path = Path("data/iwslt15_en_vi")
     tokenizer_root_path = Path("tokenizer")

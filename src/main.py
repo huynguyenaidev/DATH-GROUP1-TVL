@@ -12,40 +12,39 @@ from src.config import *
 from src.dataset import *
 from src.tokenizer import *
 from src.model import *
-from src.train import *
+import src.train as training
 from src.test import *
 
 from tqdm import tqdm
-import matplotlib.pyplot as plt
 from torch.utils.data import DataLoader
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--seed", type = int, default=None)
+    parser.add_argument("--seed", type=int, default=None)
 
-    parser.add_argument("--max_seq_len", type = int, default=None)
-    parser.add_argument("--batch_size", type = int, default=None)
-    parser.add_argument("--epoch", type = int, default=None)
-    parser.add_argument("--num_workers", type = int, default=None)
+    parser.add_argument("--max_seq_len", type=int, default=None)
+    parser.add_argument("--batch_size", type=int, default=None)
+    parser.add_argument("--epoch", type=int, default=None)
+    parser.add_argument("--num_workers", type=int, default=None)
 
-    parser.add_argument("--d_model", type = int, default=None)
-    parser.add_argument("--dropout", type = int, default=None)
-    parser.add_argument("--h", type = int, default=None)
-    parser.add_argument("--dff", type = int, default=None)
-    parser.add_argument("--N", type = int, default=None)
+    parser.add_argument("--d_model", type=int, default=None)
+    parser.add_argument("--dropout", type=float, default=None)
+    parser.add_argument("--h", type=int, default=None)
+    parser.add_argument("--dff", type=int, default=None)
+    parser.add_argument("--N", type=int, default=None)
 
-    parser.add_argument("--beta1", type = int, default=None)
-    parser.add_argument("--beta2", type = int, default=None)
-    parser.add_argument("--eps", type = int, default=None)
-    parser.add_argument("--accum_steps", type = int, default=None)
-    parser.add_argument("--warmup_steps", type = int, default=None)
+    parser.add_argument("--beta1", type=float, default=None)
+    parser.add_argument("--beta2", type=float, default=None)
+    parser.add_argument("--eps", type=float, default=None)
+    parser.add_argument("--accum_steps", type=int, default=None)
+    parser.add_argument("--warmup_steps", type=int, default=None)
 
-    parser.add_argument("--root_data_path", type = Path, default=None)
-    parser.add_argument("--tokenizer_root_path", type = Path, default=None)
-    parser.add_argument("--weight_dir", type = Path, default=None)
+    parser.add_argument("--root_data_path", type=Path, default=None)
+    parser.add_argument("--tokenizer_root_path", type=Path, default=None)
+    parser.add_argument("--weight_dir", type=Path, default=None)
     return parser.parse_args()
 
-def transfomer(cfg):
+def transformer(cfg):
     print(f"Using device: {cfg.device}")
     if cfg.device.type == "cuda":
         print(f"GPU name: {torch.cuda.get_device_name(0)}")
@@ -74,33 +73,36 @@ def transfomer(cfg):
     print(f"  Valid: {len(valid_data)} / {len(data['validation'])}")
     print(f"  Test : {len(test_data)} / {len(data['test'])}")
 
-    train_loader = DataLoader(train_data, batch_size=cfg.batch_size, shuffle=True, num_workers=cfg.num_workers, collate_fn=train_data.collate_fn, pin_memory=True)
-    valid_loader = DataLoader(valid_data, batch_size=cfg.batch_size, shuffle=False, num_workers=cfg.num_workers, collate_fn=valid_data.collate_fn, pin_memory=True)
-    test_loader = DataLoader(test_data, batch_size=cfg.batch_size, shuffle=False, num_workers=cfg.num_workers, collate_fn=test_data.collate_fn, pin_memory=True)
+    pin_memory = cfg.device.type == "cuda"
+    train_loader = DataLoader(train_data, batch_size=cfg.batch_size, shuffle=True, num_workers=cfg.num_workers, collate_fn=train_data.collate_fn, pin_memory=pin_memory)
+    valid_loader = DataLoader(valid_data, batch_size=cfg.batch_size, shuffle=False, num_workers=cfg.num_workers, collate_fn=valid_data.collate_fn, pin_memory=pin_memory)
+    test_loader = DataLoader(test_data, batch_size=cfg.batch_size, shuffle=False, num_workers=cfg.num_workers, collate_fn=test_data.collate_fn, pin_memory=pin_memory)
 
     model = Transformer(src_tokenizer, tgt_tokenizer, cfg).to(cfg.device)
     loss_fn = nn.CrossEntropyLoss(ignore_index=tgt_tokenizer.token_to_id("[PAD]"), label_smoothing=0.1).to(cfg.device)
     optimizer = torch.optim.Adam(model.parameters(), betas=(cfg.beta1, cfg.beta2), eps=cfg.eps)
 
-    num_epoch = 1
-    for i in range(cfg.epoch):
+    training.global_step = 0
+    training.train_loss.clear()
+    training.valid_loss.clear()
+
+    for num_epoch in range(1, cfg.epoch + 1):
         batch_iterator = tqdm(train_loader, desc=f"Processing epoch {num_epoch}")
         
         model.train()
-        train(model, tgt_tokenizer, loss_fn, optimizer, batch_iterator, cfg)
+        training.train(model, tgt_tokenizer, loss_fn, optimizer, batch_iterator, cfg)
 
         torch.save({
             'epoch': num_epoch,
             'model_state_dict': model.state_dict(),
             'optimizer_state_dict': optimizer.state_dict(),
-            'global_step': global_step
+            'global_step': training.global_step
         }, cfg.get_weights_file_path(num_epoch))
 
         model.eval()
-        eval(model, valid_loader, loss_fn, cfg)
-        num_epoch += 1
+        training.eval(model, valid_loader, loss_fn, cfg)
 
-    epoch_min_valid_loss = valid_loss.index(min(valid_loss)) + 1
+    epoch_min_valid_loss = training.valid_loss.index(min(training.valid_loss)) + 1
     BLEU_score = []
     BLEU_score.append(run_test(src_tokenizer=src_tokenizer, cfg=cfg, tgt_tokenizer=tgt_tokenizer, epoch=epoch_min_valid_loss, dataloader=test_loader, n_gram=1))
     BLEU_score.append(run_test(src_tokenizer=src_tokenizer, cfg=cfg, tgt_tokenizer=tgt_tokenizer, epoch=epoch_min_valid_loss, dataloader=test_loader, n_gram=2))
@@ -133,7 +135,7 @@ if __name__ == "__main__":
         weight_dir = args.weight_dir
     )
 
-    score = transfomer(cfg)
+    score = transformer(cfg)
     n_gram = 1
     for bleu_score in score:
         print(f"BLEU Score (n_gram = {n_gram}) = {bleu_score:.2f}")
