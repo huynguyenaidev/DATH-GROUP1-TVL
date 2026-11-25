@@ -1,0 +1,266 @@
+\section{Trình bày giải thuật Transformer}
+\label{sec:transformer-algorithm}
+
+Phần này trình bày lượt truyền thuận của mô hình Transformer dùng cho bài toán
+dịch máy Anh--Việt. Mô hình sử dụng mã hóa vị trí sin--cos và đặt LayerNorm sau
+phép cộng residual (Post-Norm) theo kiến trúc trong bài báo~\cite{NIPS2017_3f5ee243}.
+Bản hiện thực trong \texttt{src/model.py} được trình bày theo mặc định
+\texttt{pre\_norm=False} và \texttt{use\_pe=True} của \texttt{src/config.py},
+với $N=4$ khối ở mỗi bộ, $d_{\mathrm{model}}=256$, $h=8$ đầu attention,
+$d_{\mathrm{ff}}=1024$ và tỷ lệ dropout $p=0{,}15$.
+
+\subsection{Đầu vào và đầu ra}
+
+Ở cấp hệ dịch, đầu vào là câu tiếng Anh và đầu ra là câu tiếng Việt. Bảng
+\ref{tab:transformer-forward-io} đặc tả đầu vào và đầu ra của lượt truyền thuận
+trên một batch. Gọi $B$ là số mẫu trong batch, $L_{\mathrm{src}}$ và
+$L_{\mathrm{tgt}}$ là độ dài chuỗi nguồn và chuỗi đích sau khi đệm trong batch,
+và $|V_{\mathrm{tgt}}|$ là kích thước từ vựng đích.
+
+\begin{table}[H]
+    \centering
+    \captionsetup{name=Bảng}
+    \caption{Đầu vào và đầu ra của lượt truyền thuận}
+    \label{tab:transformer-forward-io}
+    \begin{tabularx}{\linewidth}{@{}l l l l >{\raggedright\arraybackslash}X@{}}
+        \toprule
+        \textbf{Vai trò} & \textbf{Ký hiệu} & \textbf{Kích thước}
+            & \textbf{Kiểu} & \textbf{Nội dung} \\
+        \midrule
+        Đầu vào & $X$ & $B \times L_{\mathrm{src}}$ & \texttt{int64}
+            & ID token nguồn, có \texttt{[SOS]} và \texttt{[EOS]}. \\
+        Đầu vào & $Y$ & $B \times L_{\mathrm{tgt}}$ & \texttt{int64}
+            & Chuỗi đích dịch phải hoặc tiền tố đã sinh, bắt đầu bằng \texttt{[SOS]}. \\
+        Đầu vào & $M_{\mathrm{src}}$ & $B \times 1 \times 1 \times L_{\mathrm{src}}$
+            & \texttt{bool} & Che các khóa \texttt{[PAD]} bên nguồn. \\
+        Đầu vào & $M_{\mathrm{tgt}}$ & $B \times 1 \times L_{\mathrm{tgt}} \times L_{\mathrm{tgt}}$
+            & \texttt{bool} & Che khóa \texttt{[PAD]} và các vị trí đích sau truy vấn. \\
+        Đầu ra & $Z$ & $B \times L_{\mathrm{tgt}} \times |V_{\mathrm{tgt}}|$
+            & Số thực & Logits dự đoán token tiếp theo tại mỗi vị trí đích. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+Trong \texttt{src/dataset.py}, $X$ là \texttt{encoder\_input}.
+$Y$ là \texttt{decoder\_input}. Hai mask tương ứng với các trường
+\texttt{encoder\_mask} và \texttt{decoder\_mask}. Hàm ghép batch còn tạo tensor
+\texttt{label} kiểu \texttt{int64} có kích thước $B \times L_{\mathrm{tgt}}$,
+gồm các ID token đích, \texttt{[EOS]} và phần đệm. Hàm mất mát bỏ qua các
+vị trí nhãn \texttt{[PAD]}.
+
+\subsubsection{Ví dụ ghép batch từ dữ liệu của nhóm}
+
+Bảng~\ref{tab:transformer-batch-example} dùng hai cặp câu ở dòng 917 và 1268
+trong \texttt{tst2013.en} và \texttt{tst2013.vi}. Các dãy ID lấy từ
+\texttt{TranslationDataset.collate\_fn} sau khi dựng hai tokenizer BPE từ
+tập train theo cấu hình của \texttt{src/main.py}. Trong ví dụ,
+\texttt{[PAD]} có ID 1, \texttt{[SOS]} có ID 2 và \texttt{[EOS]} có ID 3 ở
+cả hai tokenizer.
+
+\begin{table}[H]
+    \centering
+    \captionsetup{name=Bảng}
+    \caption{Hai mẫu trong batch sau khi thêm token đặc biệt và đệm phải}
+    \label{tab:transformer-batch-example}
+    \small
+    \begin{tabularx}{\linewidth}{@{}l *{2}{>{\raggedright\arraybackslash}X}@{}}
+        \toprule
+        & \textbf{Mẫu 1 (dòng 917)} & \textbf{Mẫu 2 (dòng 1268)} \\
+        \midrule
+        Câu nguồn & Thanks . & Thank you very much . \\
+        Câu đích & Cảm ơn & Cảm ơn rất nhiều . \\
+        $X$ & \texttt{[2, 5675, 109, 3, 1, 1, 1]} &
+              \texttt{[2, 873, 154, 324, 482, 109, 3]} \\
+        $Y$ & \texttt{[2, 1342, 768, 1, 1, 1]} &
+              \texttt{[2, 1342, 768, 340, 347, 147]} \\
+        Nhãn & \texttt{[1342, 768, 3, 1, 1, 1]} &
+               \texttt{[1342, 768, 340, 347, 147, 3]} \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+Batch này có $B=2$, $L_{\mathrm{src}}=7$ và $L_{\mathrm{tgt}}=6$.
+Mask nguồn của mẫu 1 là \texttt{[True, True, True, True, False, False, False]}.
+Ở truy vấn thứ hai của mẫu 2, mask đích là
+\texttt{[True, True, False, False, False, False]}, dù mẫu này có đủ sáu token
+đầu vào decoder. Ở truy vấn thứ tư của mẫu 1, hàng mask đích vẫn cho phép
+ba khóa đầu vì padding mask áp dụng theo cột khóa. Với batch này,
+\texttt{Transformer.forward} trả về $Z$ có kích thước $2 \times 6 \times 12000$.
+
+Khi dịch, \texttt{greedy\_decode} trong \texttt{src/test.py} mã hóa nguồn
+một lần và khởi tạo tiền tố đích bằng \texttt{[SOS]}. Ở mỗi bước, hàm tạo lại
+mask đích rồi chọn token có logit lớn nhất tại vị trí cuối. Câu đã sinh
+\texttt{[EOS]} được nối \texttt{[PAD]} ở các bước còn lại của batch.
+Thuật toán dừng khi mọi câu kết thúc hoặc tiền tố đạt \texttt{max\_seq\_len}.
+Hàm \texttt{decode\_batch} bỏ token đặc biệt khi đổi chuỗi ID thành văn bản.
+
+\subsection{Các bước thực hiện}
+
+\begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=4pt]
+    \item \textbf{Chuẩn bị batch.} Tách token bằng BPE theo từng ngôn ngữ.
+    Với giới hạn $L_{\max}=\texttt{max\_seq\_len}$, giữ các cặp có tối đa
+    $L_{\max}-2$ token nguồn và $L_{\max}-1$ token đích. Thêm các token
+    đặc biệt, đệm phải đến độ dài lớn nhất ở từng phía trong batch rồi tạo mask.
+    Với mẫu $b$, khóa $j$ và truy vấn $t$, hai điều kiện để mask nhận
+    \texttt{True} là
+    \begin{align*}
+        M_{\mathrm{src}}[b,0,0,j]&=(X_{b,j}\ne\mathrm{pad}_{\mathrm{src}}),\\
+        M_{\mathrm{tgt}}[b,0,t,j]&=(Y_{b,j}\ne\mathrm{pad}_{\mathrm{tgt}})
+                                   \ \land\ (j\le t),
+    \end{align*}
+    trong đó $\mathrm{pad}_{\mathrm{src}}$ và $\mathrm{pad}_{\mathrm{tgt}}$
+    là ID của \texttt{[PAD]} trong từng tokenizer.
+
+    \item \textbf{Biểu diễn token.} Tra embedding riêng cho từng phía, nhân với
+    $\sqrt{d_{\mathrm{model}}}$, cộng mã hóa vị trí tương ứng rồi áp dụng dropout.
+    Với vị trí $\mathrm{pos}$ và cặp cột $2i,2i+1$ trong phạm vi hợp lệ,
+    mã hóa vị trí được tính như sau:
+    \begin{equation}
+        \theta_{\mathrm{pos},i}=\frac{\mathrm{pos}}{10000^{2i/d_{\mathrm{model}}}},
+        \qquad
+        \mathrm{PE}_{\mathrm{pos},2i}=\sin(\theta_{\mathrm{pos},i}),
+        \qquad
+        \mathrm{PE}_{\mathrm{pos},2i+1}=\cos(\theta_{\mathrm{pos},i}).
+    \end{equation}
+
+    \item \textbf{Mã hóa câu nguồn.} Qua mỗi khối encoder, lần lượt thực hiện
+    self-attention với $M_{\mathrm{src}}$ và mạng truyền thẳng theo từng vị trí
+    (FFN). Áp dụng Add \& Norm sau mỗi lớp con. Đầu ra của khối cuối là
+    $E\in\mathbb{R}^{B\times L_{\mathrm{src}}\times d_{\mathrm{model}}}$.
+
+    \item \textbf{Giải mã và chiếu đầu ra.} Mỗi khối decoder thực hiện masked
+    self-attention với $M_{\mathrm{tgt}}$, cross-attention với $M_{\mathrm{src}}$
+    và FFN. Sau mỗi lớp con, áp dụng Add \& Norm. Trong cross-attention,
+    $Q$ lấy từ trạng thái decoder ngay sau Add \& Norm thứ nhất, còn $K,V$
+    lấy từ $E$. Sau $N$ khối, thu được
+    $D\in\mathbb{R}^{B\times L_{\mathrm{tgt}}\times d_{\mathrm{model}}}$.
+    Chiếu tuyến tính $D$ sang từ vựng đích để thu được logits $Z$.
+\end{enumerate}
+
+\subsection{Lưu đồ lượt truyền thuận}
+
+\begingroup
+\setlength{\intextsep}{6pt}
+\begin{figure}[H]
+    \centering
+    \captionsetup{name=Hình,skip=5pt}
+    \includegraphics[width=8.6cm]{Graphics/TransformerFlowchart.png}
+    \caption{Lưu đồ lượt truyền thuận của Transformer Post-Norm}
+    \label{fig:transformer-postnorm-flow}
+\end{figure}
+
+Hình~\ref{fig:transformer-blocks-flow} chi tiết hóa hai bước \texttt{ENCODE}
+và \texttt{DECODE} trong Hình~\ref{fig:transformer-postnorm-flow}.
+$H$ là trạng thái đang cập nhật trong encoder, còn $E$ là kết quả sau toàn bộ
+$N$ khối. Mũi tên nét đứt biểu diễn việc dùng lại $E$ trong cross-attention
+ở mỗi khối decoder.
+
+\begin{figure}[H]
+    \centering
+    \captionsetup{name=Hình,skip=5pt}
+    \includegraphics[width=\linewidth]{Graphics/TransformerBlocksFlowchart.png}
+    \caption{Lưu đồ chi tiết vòng lặp encoder và decoder Post-Norm}
+    \label{fig:transformer-blocks-flow}
+\end{figure}
+\endgroup
+
+\subsection{Mã giả}
+
+\noindent\begin{minipage}{\linewidth}
+Ba bước ở Hình~\ref{fig:transformer-postnorm-flow} tương ứng với các phương
+thức \texttt{encode}, \texttt{decode} và \texttt{project} của \texttt{Transformer}.
+
+\noindent\textbf{Mã giả 1: Lượt truyền thuận của Transformer}
+\begin{mdframed}[backgroundcolor=gray!5,nobreak=true]
+\small\singlespacing
+\begin{verbatim}
+PROCEDURE TRANSFORMER_FORWARD(X, Y, M_src, M_tgt, model)
+    E <- ENCODE(X, M_src, model)
+    D <- DECODE(E, Y, M_src, M_tgt, model)
+    Z <- model.project(D)
+    RETURN Z
+END PROCEDURE
+\end{verbatim}
+\end{mdframed}
+\end{minipage}
+\par
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+Gọi $P$ là bộ trọng số của bốn phép chiếu. Mỗi đầu có
+$d_k=d_{\mathrm{model}}/h$ chiều. Tensor điểm có kích thước
+$B\times h\times L_Q\times L_K$ theo batch, đầu, truy vấn và khóa.
+Ở cross-attention, $L_Q=L_{\mathrm{tgt}}$ và $L_K=L_{\mathrm{src}}$.
+
+\noindent\textbf{Mã giả 2: Multi-head attention}
+\begin{mdframed}[backgroundcolor=gray!5,nobreak=true]
+\small\singlespacing
+\begin{verbatim}
+PROCEDURE MHA(Q, K, V, M, P)
+    Qh <- SPLIT_HEADS(LINEAR(Q, P.Wq))
+    Kh <- SPLIT_HEADS(LINEAR(K, P.Wk))
+    Vh <- SPLIT_HEADS(LINEAR(V, P.Wv))
+    S <- MATMUL(Qh, TRANSPOSE_LAST_TWO(Kh)) / SQRT(d_k)
+    IF M IS NOT NONE THEN S <- MASKED_FILL(S, M = FALSE, -1e4)
+    A <- SOFTMAX(S, axis = KEY)
+    A <- DROPOUT(A)
+    C <- MATMUL(A, Vh)
+    RETURN LINEAR(CONCAT_HEADS(C), P.Wo)
+END PROCEDURE
+\end{verbatim}
+\end{mdframed}
+\end{minipage}
+\par
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\texttt{EMBED\_PE} tra embedding nguồn hoặc đích, nhân với
+$\sqrt{d_{\mathrm{model}}}$, cộng các hàng vị trí tương ứng và áp dụng dropout.
+FFN lần lượt áp dụng
+$\mathrm{Linear}_1$, ReLU, dropout và $\mathrm{Linear}_2$ với các chiều
+$d_{\mathrm{model}}\to d_{\mathrm{ff}}\to d_{\mathrm{model}}$.
+\texttt{residual1}, \texttt{residual2} và \texttt{residual3} lần lượt thực hiện
+Add \& Norm bằng $\mathrm{LayerNorm}(x+\mathrm{Dropout}(z))$ với LayerNorm riêng
+cho từng lớp con. Dropout giữ nguyên đầu vào ở chế độ đánh giá.
+
+\noindent\textbf{Mã giả 3a: Bước \texttt{ENCODE}}
+\begin{mdframed}[backgroundcolor=gray!5,nobreak=true]
+\small\singlespacing
+\begin{verbatim}
+PROCEDURE ENCODE(X, M_src, model)
+    H <- EMBED_PE(X, model.inputEmbedding)
+    FOR EACH block IN model.encoder.stackEncoder DO
+        U <- MHA(H, H, H, M_src, block.selfAttention)
+        H <- block.residual1(H, U)
+        U <- block.feedForward(H)
+        H <- block.residual2(H, U)
+    END FOR
+    RETURN H
+END PROCEDURE
+\end{verbatim}
+\end{mdframed}
+\end{minipage}
+\par
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\noindent\textbf{Mã giả 3b: Bước \texttt{DECODE}}
+\begin{mdframed}[backgroundcolor=gray!5,nobreak=true]
+\small\singlespacing
+\begin{verbatim}
+PROCEDURE DECODE(E, Y, M_src, M_tgt, model)
+    D <- EMBED_PE(Y, model.outputEmbedding)
+    FOR EACH block IN model.decoder.stackDecoder DO
+        U <- MHA(D, D, D, M_tgt, block.selfAttention)
+        D <- block.residual1(D, U)
+        U <- MHA(D, E, E, M_src, block.crossAttention)
+        D <- block.residual2(D, U)
+        U <- block.feedForward(D)
+        D <- block.residual3(D, U)
+    END FOR
+    RETURN D
+END PROCEDURE
+\end{verbatim}
+\end{mdframed}
+\end{minipage}
+\par
