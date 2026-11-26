@@ -21,6 +21,12 @@ def train(model, tgt_tokenizer, loss_fn, optimizer, batch_iter, cfg):
     global global_step
     total_loss = 0.0
     num_batches = len(batch_iter)
+    if num_batches == 0:
+        print("DataLoader is empty!")
+        return
+
+    remainder = num_batches % cfg.accum_steps
+    last_group_start = num_batches - remainder
     optimizer.zero_grad()
 
     for i, batch in enumerate(batch_iter):
@@ -30,12 +36,14 @@ def train(model, tgt_tokenizer, loss_fn, optimizer, batch_iter, cfg):
         tgt_mask = batch["decoder_mask"].to(cfg.device, non_blocking=True)
         label = batch["label"].to(cfg.device, non_blocking=True)
 
+        current_accum = remainder if (remainder != 0 and i >= last_group_start) else cfg.accum_steps
+
         with torch.amp.autocast(device_type=cfg.device.type, dtype=torch.bfloat16, enabled=(cfg.device.type == "cuda")):
             encoder_output = model.encode(encoder_input, src_mask)
             decoder_output = model.decode(encoder_output, decoder_input, src_mask, tgt_mask)
             output = model.project(decoder_output)
             raw_loss = loss_fn(output.view(-1, tgt_tokenizer.get_vocab_size()), label.view(-1))
-            loss = raw_loss / cfg.accum_steps
+            loss = raw_loss / current_accum
 
         loss.backward()
         total_loss += raw_loss.item()

@@ -8,7 +8,7 @@ class Config:
     max_seq_len = 64
     batch_size = 32
     epoch = 30
-    num_workers = 0
+    num_workers = 2
 
     d_model = 256
     dropout = 0.15

@@ -3,6 +3,7 @@ import sys
 import argparse
 
 os.environ["TRITON_DEFAULT_FP_FUSION"] = "1"
+os.environ["TOKENIZERS_PARALLELISM"] = "false"
 curr_dir = os.path.dirname(os.path.abspath(__file__))
 parent_dir = os.path.dirname(curr_dir)
 if parent_dir not in sys.path:
@@ -81,9 +82,10 @@ def transformer(cfg):
     print(f"  Test : {len(test_data)} / {len(data['test'])}")
 
     pin_memory = cfg.device.type == "cuda"
-    train_loader = DataLoader(train_data, batch_size=cfg.batch_size, shuffle=True, num_workers=cfg.num_workers, collate_fn=train_data.collate_fn, pin_memory=pin_memory)
-    valid_loader = DataLoader(valid_data, batch_size=cfg.batch_size, shuffle=False, num_workers=cfg.num_workers, collate_fn=valid_data.collate_fn, pin_memory=pin_memory)
-    test_loader = DataLoader(test_data, batch_size=cfg.batch_size, shuffle=False, num_workers=cfg.num_workers, collate_fn=test_data.collate_fn, pin_memory=pin_memory)
+    persistent_workers = cfg.num_workers > 0
+    train_loader = DataLoader(train_data, batch_size=cfg.batch_size, shuffle=True, num_workers=cfg.num_workers, collate_fn=train_data.collate_fn, pin_memory=pin_memory, persistent_workers=persistent_workers)
+    valid_loader = DataLoader(valid_data, batch_size=cfg.batch_size, shuffle=False, num_workers=cfg.num_workers, collate_fn=valid_data.collate_fn, pin_memory=pin_memory, persistent_workers=persistent_workers)
+    test_loader = DataLoader(test_data, batch_size=cfg.batch_size, shuffle=False, num_workers=0, collate_fn=test_data.collate_fn, pin_memory=pin_memory)
 
     model = Transformer(src_tokenizer, tgt_tokenizer, cfg).to(cfg.device)
     loss_fn = nn.CrossEntropyLoss(ignore_index=tgt_tokenizer.token_to_id("[PAD]"), label_smoothing=0.1).to(cfg.device)

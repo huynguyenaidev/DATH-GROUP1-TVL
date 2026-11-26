@@ -50,7 +50,14 @@ def greedy_decode(model, src, src_mask, tokenizer_targ, cfg):
 
     return decoder_input.squeeze(0) if batch_size == 1 else decoder_input
 
-def run_test(model = None, src_tokenizer = None, cfg = None, tgt_tokenizer = None, epoch: int = 0, dataloader = None, n_gram: int = 4):
+def normalize_bleu_text(text: str, tgt_tokenizer) -> str:
+    cleaned = text.strip()
+    normalizer = getattr(tgt_tokenizer, "normalizer", None)
+    if normalizer is not None:
+        return normalizer.normalize_str(cleaned)
+    return cleaned.lower()
+
+def run_test(model = None, src_tokenizer = None, cfg = None, tgt_tokenizer = None, epoch: int = 0, dataloader = None, n_gram: int = 4, lowercase: bool = True):
     eval_model = model
     if eval_model is None:
         if epoch is not None:
@@ -92,7 +99,11 @@ def run_test(model = None, src_tokenizer = None, cfg = None, tgt_tokenizer = Non
                         batch_outputs.cpu().tolist(), skip_special_tokens=True
                     )
                 ]
-                batch_targets = [[t.strip()] for t in targ_texts]
+                if lowercase:
+                    batch_preds = [normalize_bleu_text(t, tgt_tokenizer) for t in batch_preds]
+                    batch_targets = [[normalize_bleu_text(t, tgt_tokenizer)] for t in targ_texts]
+                else:
+                    batch_targets = [[t.strip()] for t in targ_texts]
             
             bleu_metric.update(batch_preds, batch_targets)
 
