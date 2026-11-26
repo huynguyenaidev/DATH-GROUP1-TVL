@@ -23,3 +23,5 @@ eval_results_dump.txt
 nb_outputs_dump.txt
 sample_translations.txt
 experiments/
+
+report/main.pdf

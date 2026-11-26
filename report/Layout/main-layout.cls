@@ -3,7 +3,7 @@
 
 \DeclareOption*{\PassOptionsToClass{\CurrentOption}{article}}
 \ProcessOptions\relax
-\LoadClass[12pt,a4paper]{article}
+\LoadClass[10pt,a4paper]{article}
 
 \RequirePackage[utf8]{vntex,inputenc}
 \RequirePackage{anyfontsize,amsmath,amssymb}
