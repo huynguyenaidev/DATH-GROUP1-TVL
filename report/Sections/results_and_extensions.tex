@@ -1,0 +1,168 @@
+% =====================================================================
+\section{Thực nghiệm}
+\label{sec:results}
+
+\subsection{Thiết lập thực nghiệm}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+    \item \textbf{Dữ liệu:} IWSLT'15 Anh-Việt, câu $\leq$ $64$ token. Tập train gồm $127,019$ cặp câu, tập validation (tst2012) gồm $1,521$ cặp câu và tập test (tst2013) gồm $1,202$ cặp câu.
+    \item \textbf{Tokenizer:} Byte-Pair Encoding (BPE) với chuẩn hóa toàn bộ chữ cái thành chữ thường (EN: 16{,}000 token; VI: 12{,}000 token).
+    \item \textbf{Cấu hình chính (\texttt{Transformer (Ours)}):} $d_{model}=256$, $d_{ff}=1024$, $N=4$ lớp, $h=8$ head, $\text{dropout}=0.15$, label smoothing $\epsilon_{ls}=0.1$, batch size $32$, accum step = $4$.
+    \item \textbf{Optimizer:} Adam ($\beta_1=0.9, \beta_2=0.98, \epsilon=10^{-9}$) kết hợp Noam LR ($\text{warmup steps}=2{,}000$).
+    \item \textbf{Môi trường và phần cứng chạy thực nghiệm:} Arch linux, CPU i7-13650HX, RAM 16GB, GPU NVIDIA RTX 4050 Laptop
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\linewidth]{../results/figures/noam_lr_schedule.png}
+    \caption{Noam learning rate với $d_{model}=256$ và $\text{warmup step}=2{,}000$.}
+    \label{fig:noam_lr}
+\end{figure}
+
+\subsection{Kết quả thực nghiệm}
+Mô hình \texttt{Transformer (Ours)} hội tụ ổn định qua $30$ epoch. Khi đánh giá trên tập \texttt{tst2013} bằng Greedy decoding, mô hình đạt \textbf{BLEU-1 = 60.83}, \textbf{BLEU-2 = 46.57} và \textbf{BLEU-4 = 28.58}.
+
+\begin{table}[H]
+\centering
+\scriptsize
+\caption{Một số dịch Anh--Việt trên tập \texttt{tst2013} của \texttt{Transformer (Ours)}.}
+\label{tab:qualitative_examples}
+\begin{tabularx}{\linewidth}{|X|X|X|c|}
+\hline
+\textbf{Câu nguồn (EN)} & \textbf{Tham chiếu (VI)} & \textbf{Dự đoán (Ours)} & \textbf{BLEU-4} \\ \hline
+My family was not poor , and myself , I had never experienced hunger . & Gia đình của tôi không nghèo , và bản thân tôi thì chưa từng phải chịu đói . & gia đình tôi không nghèo , và bản thân tôi , tôi chưa bao giờ trải qua đói . & 47.2 \\ \hline
+So we can benefit from the international community for education , English language training , job training , and more . & Vì thế chúng tôi có thể nhận sự trợ giúp từ cộng đồng quốc tế cho giáo dục , đào tạo tiếng Anh , dạy nghề , và nhiều lĩnh vực khác . & vì vậy chúng ta có thể hưởng lợi từ cộng đồng quốc tế cho giáo dục , ngôn ngữ tiếng anh , huấn luyện , luyện và nhiều hơn . & 35.0 \\ \hline
+These North Koreans were not so lucky . & Nhưng những người Bắc Triều Tiên này thì không được may mắn như vậy . & những người hàn quốc này không may mắn . & 0.0 \\ \hline
+\end{tabularx}
+\end{table}
+
+\subsection{So sánh với mô hình và thư viện chuẩn}
+Nhóm so sánh \texttt{Transformer (Ours)} với \texttt{nn.Transformer} của PyTorch và \texttt{Seq2Seq LSTM} ($2$ lớp encoder--decoder, $\text{hidden\_size}=512$, Scaled Dot-Product Attention) trong cùng điều kiện để đánh giá kết quả. Ngoài ra, nhóm mở rộng thêm 2 biến thể: \texttt{Pre-Norm} và \texttt{No PE} (bỏ lớp Positional Encoding) để có cái nhìn tổng quan hơn.
+
+\begin{table}[H]
+\centering
+\small
+\caption{So sánh hiệu năng các mô hình và biến thể trên tập \texttt{tst2013} ($30$ epoch).}
+\label{tab:model_comparison}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|l|c|c|c|c|c|c|}
+\hline
+\textbf{Mô hình} & \textbf{Params (M)} & \textbf{Best Ep} & \textbf{Best Valid Loss} & \textbf{BLEU-1} & \textbf{BLEU-2} & \textbf{BLEU-4} \\ \hline
+Seq2Seq LSTM + Attention & 17.87 & 18 & 3.5475 & 57.92 & 42.99 & 24.98 \\
+\texttt{nn.Transformer} (PyTorch) & 17.63 & 20 & \textbf{3.3045} & 60.55 & 46.49 & 28.71 \\
+\textbf{Transformer (Ours -- Post-Norm)} & 17.61 & 27 & 3.3127 & 60.83 & 46.57 & 28.58 \\ \hline
+Transformer (Pre-Norm) & 17.61 & \textbf{15} & 3.3080 & \textbf{61.08} & \textbf{46.88} & \textbf{28.92} \\
+Transformer (No PE) & 17.61 & 21 & 3.7378 & 51.69 & 34.23 & 15.28 \\ \hline
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}[b]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{../results/figures/models_validation_loss.png}
+        \caption{Validation Loss qua 30 epoch.}
+        \label{fig:models_val_loss}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.49\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{../results/figures/models_bleu_comparison.png}
+        \caption{Điểm BLEU-1/2/4 trên tập \texttt{tst2013}.}
+        \label{fig:models_bleu}
+    \end{subfigure}
+    \caption{So sánh quá trình hội tụ và chất lượng dịch giữa các mô hình.}
+    \label{fig:models_loss_bleu}
+\end{figure}
+
+\textbf{Nhận xét:}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+    \item \texttt{Transformer (Ours)} đạt $28.58$ BLEU-4, xấp xỉ \texttt{nn.Transformer} ($28.71$) với cùng số tham số ($\approx 17.6$M).
+    \item Kiến trúc của Transformer vượt trội so với RNN. Dù tương đương số tham số ($17.61$M vs.\ $17.87$M), Transformer hơn 3.60 BLEU-4 so với \texttt{Seq2Seq LSTM} ($28.58$ so với $24.98$).
+    \item Khi sử dụng Pre-Norm thay cho Post-Norm, mô hình hội tụ nhanh hơn (hội tụ ở epoch 15 so với epoch 27) và đạt kết quả BLEU cao hơn ở mọi n gram.
+    \item Khi không có lớp Positional Encoding, mô hình không học được thứ tự của các từ trong câu, do đó kết quả đánh giá thấp hơn so với mô hình gốc ( chỉ còn 15. 28 BLEU-4)
+\end{itemize}
+
+\subsection{Thử nghiệm thay đổi siêu tham số}
+Thử nghiệm 7 cấu hình trong $15$ epoch với batch size $64$ quanh cấu hình cơ sở $d_{model}=128, N=2, h=4, d_{ff}=4d_{model}$ (Bảng~\ref{tab:hparam_comparison}, Hình~\ref{fig:hparam_comparison}).
+
+\begin{table}[H]
+\centering
+\small
+\caption{Ảnh hưởng của $N$, $d_{model}$ và $h$ trên tập \texttt{tst2013} ($15$ epoch, batch size $64$).}
+\label{tab:hparam_comparison}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{|l|c|c|c|c|c|c|c|}
+\hline
+\textbf{Cấu hình} & \textbf{Params (M)} & \textbf{Best Ep} & \textbf{Best Valid Loss} & \textbf{BLEU-1} & \textbf{BLEU-2} & \textbf{BLEU-4} & \textbf{Thời gian (phút)} \\ \hline
+$N=1$ ($d=128, h=4$) & 5.59 & 13 & 3.6907 & 53.90 & 39.60 & 22.36 & 9.53 \\
+\textbf{Base ($d=128, N=2, h=4$)} & 6.05 & 15 & 3.5239 & 58.09 & 43.54 & 25.61 & 11.27 \\
+$N=4$ ($d=128, h=4$) & 6.98 & 15 & 3.4716 & 58.65 & 44.08 & 26.02 & 14.50 \\ \hline
+$d=64$ ($d_{ff}=256, N=2, h=4$) & 2.80 & 15 & 3.8373 & 51.46 & 36.95 & 19.74 & 9.73 \\
+$d=256$ ($d_{ff}=1024, N=2, h=4$) & 13.93 & 15 & \textbf{3.3894} & \textbf{58.77} & \textbf{44.74} & \textbf{27.02} & 15.12 \\ \hline
+$h=2$ ($d=128, N=2$) & 6.05 & 14 & 3.5393 & 56.97 & 42.61 & 24.92 & 10.85 \\
+$h=8$ ($d=128, N=2$) & 6.05 & 15 & 3.5345 & 57.76 & 42.94 & 24.76 & 11.70 \\ \hline
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\linewidth]{../results/figures/hyperparameter_comparison.png}
+    \caption{Đường cong Loss (trái) và điểm BLEU (phải) theo số lớp $N$, $d_{model}$ và số head $h$.}
+    \label{fig:hparam_comparison}
+\end{figure}
+
+Kết quả cho thấy tăng chiều biểu diễn $d_{model}$ ($64 \rightarrow 256$) cải thiện BLEU-4 mạnh nhất ($19.74 \rightarrow 27.02$); tăng độ sâu $N$ từ $1 \rightarrow 2$ tăng $+3.25$ BLEU-4 nhưng bão hòa dần từ $2 \rightarrow 4$ ($+0.41$); với $d_{model}=128$, chọn $h=4$ ($d_k=32$) tối ưu hơn $h=2$ ($24.92$) và $h=8$ ($24.76$, do $d_k=16$ quá nhỏ).
+
+\subsection{Greedy vs.\ Beam Search}
+Đánh giá trên checkpoint tốt nhất (epoch $27$) của \texttt{Transformer (Ours)} với length penalty $\alpha=0.6$ cho thấy Beam Search ($k=3$) tăng thêm \textbf{+0.65 BLEU-4} so với Greedy ($29.23$ vs.\ $28.58$) và bão hòa ở $k=5$ (Bảng~\ref{tab:beam_search}, Hình~\ref{fig:greedy_vs_beam}). Đổi lại, thời gian suy luận tăng $29$--$49$ lần do Beam Search hiện giải mã tuần tự từng câu.
+
+\begin{table}[H]
+\centering
+\small
+\caption{So sánh Greedy Decoding và Beam Search ($\alpha=0.6$) trên tập \texttt{tst2013}.}
+\label{tab:beam_search}
+\begin{tabular}{|l|c|c|c|c|}
+\hline
+\textbf{Chiến lược Decode} & \textbf{BLEU-1} & \textbf{BLEU-2} & \textbf{BLEU-4} & \textbf{Thời gian (giây)} \\ \hline
+Greedy ($\text{beam}=1$) & 60.83 & 46.57 & 28.58 & \textbf{7.2} \\
+Beam Search ($\text{beam}=3$) & \textbf{61.69} & \textbf{47.42} & \textbf{29.23} & 211.6 \\
+Beam Search ($\text{beam}=5$) & 61.57 & 47.38 & \textbf{29.23} & 353.5 \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{../results/figures/greedy_vs_beam.png}
+    \caption{So sánh điểm BLEU giữa Greedy Decoding và Beam Search ($k=3, 5$).}
+    \label{fig:greedy_vs_beam}
+\end{figure}
+
+\subsection{Trực quan hóa cơ chế Attention}
+Để diễn giải cách mô hình học gióng hàng và ngữ cảnh, nhóm trích xuất bản đồ trọng số attention tại layer cuối cho câu \textit{``I want to share with you a story about my family.''}:
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+    \item \textbf{Cross-Attention (Hình~\ref{fig:cross_attn}):} Trọng số tập trung rõ nét theo đường chéo gióng hàng đúng nghĩa giữa token đích và nguồn, như \textit{share--chia sẻ}, \textit{story--câu chuyện}, \textit{my--tôi}, \textit{family--gia đình}.
+    \item \textbf{Encoder Multi-Head Self-Attention (Hình~\ref{fig:enc_multihead}):} Các head tự phân công chức năng: một số head bắt cụm từ cục bộ (\textit{a story}, \textit{my family}), trong khi các head khác liên kết chủ--vị hoặc hướng chú ý về token ranh giới ở khoảng cách xa.
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.4\linewidth]{../results/figures/cross_attention_heatmap.png}
+    \caption{Cross-Attention Heatmap (Decoder layer cuối, trung bình các head).}
+    \label{fig:cross_attn}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{../results/figures/encoder_multihead_attention.png}
+    \caption{Encoder Self-Attention trên 4 head đầu tiên tại layer cuối.}
+    \label{fig:enc_multihead}
+\end{figure}
+
+\section{Nhận xét và thảo luận}
+\begin{itemize}[leftmargin=*, itemsep=2pt]
+    \item \textbf{Hiệu quả của Pre-Norm:} Với tập dữ liệu vừa và nhỏ, Pre-Norm giúp hội tụ nhanh và đạt BLEU cao hơn Post-Norm nguyên bản, nhưng cần kết hợp early stopping để tránh overfit sớm.
+    \item \textbf{Ưu tiên khi mở rộng mô hình:} Tăng $d_{model}$ mang lại hiệu quả rõ rệt hơn tăng $N$ khi thời gian huấn luyện hạn chế; đồng thời số head cần chọn vừa phải để mỗi head giữ được số chiều $d_k$ đủ lớn.
+    \item \textbf{Đánh đổi khi suy luận:} Beam Search với $k=3$ là điểm cân bằng chất lượng tối ưu, nhưng để triển khai thực tế cần hỗ trợ batched decoding nhằm thu hẹp chênh lệch tốc độ so với Greedy.
+\end{itemize}

@@ -3,7 +3,7 @@
 
 \DeclareOption*{\PassOptionsToClass{\CurrentOption}{article}}
 \ProcessOptions\relax
-\LoadClass[10pt,a4paper]{article}
+\LoadClass[9pt,a4paper]{article}
 
 \RequirePackage[utf8]{vntex,inputenc}
 \RequirePackage{anyfontsize,amsmath,amssymb}
@@ -75,9 +75,9 @@
     headheight=35pt
 }
 
-\onehalfspacing
+\setstretch{1.1}
 \raggedbottom
-\renewcommand{\arraystretch}{1.2}
+\renewcommand{\arraystretch}{1.1}
 
 % Set depth of numbering for sections and table of contents
 \setcounter{secnumdepth}{3}

@@ -1,7 +1,7 @@
 \section{Tóm tắt bài báo ``Attention Is All You Need''}
 \label{sec:paper_summary}
 
-Bài báo Attention Is All You Need của Vaswani và cộng sự (NeurIPS 2017) \cite{NIPS2017_3f5ee243} đề xuất Transformer -- mô hình chuyển đổi chuỗi (sequence transduction) đầu tiên được xây dựng hoàn toàn bằng cơ chế attention, không dùng mạng hồi quy (RNN) hay tích chập (CNN). Mục này tóm tắt bài báo theo ba ý: vấn đề tác giả giải quyết, phương pháp đề xuất, và kết quả/đóng góp. Ở mỗi ý, nhóm bổ sung các khung ``Đối chiếu với hiện thực của nhóm'' để chỉ ra những gì đã được kiểm chứng (hoặc phải điều chỉnh) khi tự cài đặt lại Transformer cho bài toán dịch Anh--Việt trên IWSLT'15.
+Bài báo Attention Is All You Need của Vaswani và cộng sự (NeurIPS 2017) \cite{NIPS2017_3f5ee243} đề xuất Transformer -- mô hình chuyển đổi chuỗi (sequence transduction) đầu tiên được xây dựng hoàn toàn bằng cơ chế attention, không dùng mạng hồi quy (RNN) hay tích chập (CNN). Mục này tóm tắt bài báo theo ba ý: vấn đề tác giả giải quyết, phương pháp đề xuất, và kết quả/đóng góp.
 
 \newcommand{\groupnote}[1]{%
 \begin{mdframed}[backgroundcolor=blue!4, linecolor=blue!50!black, linewidth=0.8pt, topline=false, rightline=false, bottomline=false, innertopmargin=4pt, innerbottommargin=4pt]
@@ -111,13 +111,3 @@ Transformer (big) & 28.4 & 41.8 & $2.3\cdot10^{19}$ \\ \hline
     \item Đạt chất lượng state-of-the-art với chi phí huấn luyện thấp hơn đáng kể nhờ song song hóa, mở đường cho các mô hình nền tảng sau này (BERT, GPT, ViT, \dots).
     \item Hướng mở được tác giả nêu: áp dụng cho dữ liệu ảnh, âm thanh, video; attention cục bộ cho chuỗi dài; giảm tính tuần tự khi sinh chuỗi.
 \end{enumerate}
-
-\groupnote{Các thí nghiệm của nhóm trên IWSLT'15 Anh--Việt (127{,}019 cặp câu huấn luyện, đánh giá trên 1{,}202 câu của tst2013, BLEU-4 corpus-level, đã chuẩn hóa chữ thường) tái hiện được nhiều nhận định quan trọng của bài báo. Lưu ý rằng các con số này không so sánh trực tiếp được với BLEU trên WMT trong bảng \ref{tab:paper_results}, do khác cặp ngôn ngữ, tập dữ liệu và cách tính BLEU.
-\begin{itemize}[leftmargin=*, itemsep=1pt, topsep=2pt]
-    \item Tính đúng đắn của hiện thực: Transformer tự cài đặt đạt BLEU-4 28.29, tương đương \texttt{nn.Transformer} của PyTorch (28.57) với cùng cấu hình và số tham số ($\approx$17.6M), và vượt baseline LSTM Seq2Seq có attention (21.20 BLEU-4 trong thiết lập đánh giá cũ; Transformer khi đó đạt 25.01).
-    \item Vai trò của positional encoding: khi bỏ PE, BLEU-4 giảm mạnh từ 28.29 xuống 15.91 và validation loss tăng từ 3.31 lên 3.74. Điều này xác nhận trực tiếp lập luận của bài báo: không có thông tin vị trí, attention chỉ ``nhìn thấy'' một tập hợp từ không có thứ tự.
-    \item Số head và kích thước mô hình (đối chiếu Bảng 3 A, C): khi giữ nguyên $d_{model}=128$, cấu hình $h=4$ (22.23) tốt hơn cả $h=2$ (21.43) và $h=8$ (21.65), cùng xu hướng ``vừa đủ head là tốt nhất'' như bài báo. Tăng $d_{model}$ từ 64 lên 128 rồi 256 nâng BLEU-4 từ 16.92 lên 22.23 rồi 24.15; tăng $N$ từ 1 lên 2 cải thiện rõ (19.58 lên 22.23), nhưng từ 2 lên 4 gần như bão hòa (22.36) trong 15 epoch.
-    \item Beam search: beam 3 và beam 5 tăng thêm khoảng 0.85 BLEU-4 so với greedy (25.85 và 25.89 so với 25.01), nhưng chậm hơn 29--49 lần, vì nhóm cài đặt beam search xử lý từng câu một.
-    \item Mở rộng ngoài bài báo -- Pre-Norm: đưa LayerNorm vào trước sublayer giúp hội tụ nhanh hơn (validation loss tốt nhất ở epoch 16 thay vì 25) và đạt BLEU-4 cao nhất (28.66). Tuy nhiên, sau epoch 16, loss trên tập validation bắt đầu tăng trở lại, dấu hiệu overfit sớm.
-    \item Tính diễn giải: heatmap cross-attention cho thấy các cặp gióng hàng hợp lý như share--chia sẻ, story--câu chuyện, family--gia đình, đúng như nhận định về khả năng diễn giải của self-attention trong Mục 4 của bài báo.
-\end{itemize}}
