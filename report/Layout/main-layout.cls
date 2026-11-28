@@ -5,9 +5,16 @@
 \ProcessOptions\relax
 \LoadClass[9pt,a4paper]{article}
 
-\RequirePackage[utf8]{vntex,inputenc}
+\RequirePackage{iftex}
 \RequirePackage{anyfontsize,amsmath,amssymb}
-\RequirePackage[T5]{fontenc}
+\ifPDFTeX
+    % pdfLaTeX (Overleaf mặc định): font tiếng Việt qua vntex + T5
+    \RequirePackage[utf8]{vntex,inputenc}
+    \RequirePackage[T5]{fontenc}
+\else
+    % XeLaTeX / LuaLaTeX / Tectonic: font Unicode qua fontspec
+    \RequirePackage{fontspec}
+\fi
 
 \RequirePackage{geometry,graphicx,indentfirst,setspace}
 \RequirePackage{booktabs}

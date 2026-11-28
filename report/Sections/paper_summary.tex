@@ -1,7 +1,7 @@
-\section{Tóm tắt bài báo ``Attention Is All You Need''}
+\section{Tóm tắt}
 \label{sec:paper_summary}
 
-Bài báo Attention Is All You Need của Vaswani và cộng sự (NeurIPS 2017) \cite{NIPS2017_3f5ee243} đề xuất Transformer -- mô hình chuyển đổi chuỗi (sequence transduction) đầu tiên được xây dựng hoàn toàn bằng cơ chế attention, không dùng mạng hồi quy (RNN) hay tích chập (CNN). Mục này tóm tắt bài báo theo ba ý: vấn đề tác giả giải quyết, phương pháp đề xuất, và kết quả/đóng góp.
+Bài báo ``Attention Is All You Need'' của Vaswani và cộng sự (NeurIPS 2017) \cite{NIPS2017_3f5ee243} đề xuất Transformer -- mô hình sequence-to-sequence đầu tiên được xây dựng hoàn toàn bằng attention, không dùng RNN hay CNN. Mục này tóm tắt bài báo theo ba ý: vấn đề tác giả giải quyết, phương pháp đề xuất, và kết quả và đóng góp.
 
 \newcommand{\groupnote}[1]{%
 \begin{mdframed}[backgroundcolor=blue!4, linecolor=blue!50!black, linewidth=0.8pt, topline=false, rightline=false, bottomline=false, innertopmargin=4pt, innerbottommargin=4pt]
@@ -14,44 +14,31 @@ Bài báo Attention Is All You Need của Vaswani và cộng sự (NeurIPS 2017)
 Tại thời điểm năm 2017, các mô hình mạnh nhất cho dịch máy đều theo khung encoder--decoder dựa trên RNN (LSTM, GRU) hoặc CNN, thường kèm theo attention. Bài báo chỉ ra hai hạn chế cốt lõi:
 
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
-    \item Tính toán tuần tự cản trở song song hóa. RNN tính trạng thái ẩn $h_t$ từ $h_{t-1}$ và đầu vào tại bước $t$, nên các vị trí trong cùng một câu buộc phải xử lý lần lượt. Câu càng dài, chi phí huấn luyện càng lớn, và giới hạn bộ nhớ khiến việc gom batch nhiều câu cũng không bù được. Các kỹ thuật như factorization tricks hay conditional computation cải thiện hiệu năng nhưng không xóa bỏ ràng buộc tuần tự này.
-    \item Khó học phụ thuộc xa. Để liên hệ hai vị trí cách nhau xa, tín hiệu phải đi qua một đường dẫn dài: $O(n)$ bước với RNN, $O(n/k)$ hoặc $O(\log_k n)$ lớp với CNN (ConvS2S, ByteNet). Đường dẫn càng dài, gradient càng khó lan truyền.
+    \item Phải tính tuần tự nên khó chạy song song. RNN tính trạng thái ẩn $h_t$ từ $h_{t-1}$ và đầu vào tại bước $t$, nên các vị trí trong cùng một câu buộc phải xử lý lần lượt. Câu càng dài thì huấn luyện càng chậm.
+    \item Khó học quan hệ giữa hai từ cách xa nhau. Tín hiệu giữa hai vị trí xa nhau phải đi qua $O(n)$ bước với RNN, $O(n/k)$ hoặc $O(\log_k n)$ lớp với CNN (ConvS2S, ByteNet). Đường dẫn càng dài, gradient càng khó lan truyền.
 \end{enumerate}
 
-Mục tiêu của tác giả là thiết kế một kiến trúc loại bỏ hoàn toàn phép hồi quy để song song hóa tối đa trong huấn luyện, nối mọi cặp vị trí bằng một đường dẫn có độ dài hằng số, và vẫn đạt hoặc vượt chất lượng dịch của các mô hình tốt nhất với chi phí huấn luyện thấp hơn nhiều. Đề xuất của bài báo là dùng self-attention làm khối tính toán duy nhất để mô hình hóa quan hệ giữa các token.
+Mục tiêu của tác giả là bỏ hẳn RNN để huấn luyện song song được, nối mọi cặp vị trí bằng đường dẫn độ dài hằng số, và vẫn dịch tốt hơn các mô hình trước với chi phí thấp hơn. Giải pháp là dùng self-attention làm khối tính toán duy nhất.
 
 % =====================================================================
 \subsection{Phương pháp và giải thuật chính}
 
 \subsubsection{Tổng quan kiến trúc}
-Transformer giữ khung encoder--decoder (hình \ref{fig:transformer_architecture_and_attention_mechanisms}). Encoder là chồng $N=6$ lớp giống nhau; mỗi lớp gồm hai sublayer: multi-head self-attention và mạng feed-forward theo từng vị trí. Decoder cũng gồm $N=6$ lớp, nhưng có ba sublayer: masked self-attention (che các vị trí tương lai), encoder--decoder attention (query từ decoder, key/value từ đầu ra encoder), và feed-forward. Mọi sublayer được bọc bởi kết nối tắt và chuẩn hóa theo dạng post-norm: $\operatorname{LayerNorm}(x + \operatorname{Sublayer}(x))$. Mọi vector trong mô hình có cùng số chiều $d_{model}=512$ để các phép cộng residual hợp lệ.
+Transformer giữ khung encoder--decoder (hình \ref{fig:transformer_architecture_and_attention_mechanisms}). Encoder là chồng $N=6$ lớp giống nhau; mỗi lớp gồm hai sublayer: multi-head self-attention và feed-forward. Decoder cũng gồm $N=6$ lớp, nhưng có ba sublayer: masked self-attention (che các vị trí tương lai), encoder--decoder attention (query từ decoder, key/value từ đầu ra encoder), và feed-forward. Mọi sublayer đều có residual connection và layer normalization theo dạng post-norm: $\operatorname{LayerNorm}(x + \operatorname{Sublayer}(x))$. Mọi vector có cùng số chiều $d_{model}=512$.
 
-\subsubsection{Scaled Dot-Product Attention}
-Với ma trận query $Q$, key $K$ (chiều $d_k$) và value $V$ (chiều $d_v$):
-\begin{equation}
-    \operatorname{Attention}(Q,K,V) = \operatorname{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right)V .
-\end{equation}
-Mỗi đầu ra là trung bình có trọng số của các value, với trọng số đo độ tương thích giữa query và từng key. Hệ số $1/\sqrt{d_k}$ là chi tiết then chốt: nếu các thành phần của $q,k$ độc lập, kỳ vọng 0 và phương sai 1 thì $q\cdot k$ có phương sai $d_k$. Khi $d_k$ lớn, tích vô hướng quá lớn đẩy softmax vào vùng bão hòa có gradient gần bằng 0; chia cho $\sqrt{d_k}$ đưa phương sai về 1. Tác giả chọn tích vô hướng thay vì additive attention vì nó tận dụng được phép nhân ma trận tối ưu, nhanh và tiết kiệm bộ nhớ hơn.
-
-\subsubsection{Multi-Head Attention}
-Thay vì một phép attention trên toàn bộ $d_{model}$ chiều, mô hình chiếu $Q,K,V$ xuống $h$ không gian con khác nhau và chạy attention song song:
-\begin{equation}
-    \operatorname{MultiHead}(Q,K,V) = \operatorname{Concat}(\text{head}_1,\dots,\text{head}_h)\,W^O,\quad
-    \text{head}_i = \operatorname{Attention}(QW_i^Q, KW_i^K, VW_i^V).
-\end{equation}
-Với $h=8$ và $d_k=d_v=d_{model}/h=64$, tổng chi phí tương đương một head đầy đủ chiều, nhưng mỗi head có thể chú ý tới một kiểu quan hệ khác nhau (cú pháp, ngữ nghĩa, vị trí). Nhờ đó, mô hình khắc phục hiện tượng ``trung bình hóa làm mờ thông tin'' của attention một head.
-
-\subsubsection{Feed-forward, embedding và mã hóa vị trí}
+\subsubsection{Các thành phần chính}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
-    \item Position-wise FFN: $\operatorname{FFN}(x)=\max(0,xW_1+b_1)W_2+b_2$, áp dụng độc lập cho từng vị trí với $d_{ff}=2048$.
-    \item Embedding: embedding học được, nhân với $\sqrt{d_{model}}$; bài báo dùng chung một ma trận trọng số cho embedding nguồn, embedding đích và lớp tuyến tính trước softmax (từ vựng BPE chung).
-    \item Positional encoding: vì attention không phân biệt thứ tự token (hoán vị đầu vào thì đầu ra hoán vị tương ứng), tác giả cộng thêm mã hóa vị trí hình sin
+    \item Scaled Dot-Product Attention: $\operatorname{Attention}(Q,K,V) = \operatorname{softmax}\!\left(QK^\top/\sqrt{d_k}\right)V$. Mỗi token so sánh query của nó với key của mọi token để biết nên chú ý vào đâu, rồi lấy tổng có trọng số các value. Việc chia cho $\sqrt{d_k}$ giữ cho các điểm số không quá lớn; nếu không, softmax sẽ dồn gần hết trọng số vào một token và gradient gần như bằng 0.
+    \item Multi-Head Attention: thay vì một attention duy nhất, mô hình chạy $h=8$ head song song, mỗi head có kích thước $d_k=d_v=d_{model}/h=64$, rồi nối kết quả lại. Mỗi head có thể chú ý vào một kiểu quan hệ khác nhau giữa các từ (ví dụ một head theo dõi quan hệ chủ ngữ--động từ, head khác theo dõi đại từ chỉ ai). Nếu chỉ có một head, mô hình phải dồn mọi quan hệ vào một bộ trọng số nên dễ bỏ sót chi tiết.
+    \item Feed-forward: $\operatorname{FFN}(x)=\max(0,xW_1+b_1)W_2+b_2$ với $d_{ff}=2048$, áp dụng riêng cho từng token.
+    \item Embedding: embedding học được, nhân với $\sqrt{d_{model}}$; embedding nguồn, embedding đích và lớp linear trước softmax dùng chung một ma trận trọng số.
+    \item Positional encoding: attention tự nó không biết thứ tự các từ, nên tác giả cộng thêm vào embedding một vector vị trí dạng sin--cos:
     $PE_{(pos,2i)}=\sin(pos/10000^{2i/d_{model}})$, $PE_{(pos,2i+1)}=\cos(pos/10000^{2i/d_{model}})$.
-    Lý do chọn hàm sin--cos: $PE_{pos+k}$ là hàm tuyến tính của $PE_{pos}$, giúp mô hình dễ học vị trí tương đối, và có khả năng ngoại suy cho câu dài hơn lúc huấn luyện. Embedding vị trí học được cho kết quả gần như tương đương.
+    Dạng này giúp mô hình dễ nhận ra khoảng cách giữa hai từ và dùng được cho câu dài hơn lúc huấn luyện.
 \end{itemize}
 
 \subsubsection{Lý do chọn self-attention}
-Mục 4 của bài báo so sánh ba loại lớp theo ba tiêu chí (bảng \ref{tab:complexity}). Self-attention có số phép tuần tự và độ dài đường dẫn đều là $O(1)$, và nhanh hơn RNN khi độ dài câu $n$ nhỏ hơn số chiều biểu diễn $d$ -- điều thường gặp trong dịch máy với token BPE. Điểm yếu là chi phí $O(n^2 d)$ tăng bậc hai theo độ dài chuỗi; tác giả gợi ý attention cục bộ (restricted) cho chuỗi rất dài.
+Theo bảng \ref{tab:complexity}, self-attention có số phép tuần tự và độ dài đường dẫn đều là $O(1)$, và nhanh hơn RNN khi độ dài câu $n$ nhỏ hơn số chiều $d$ -- trường hợp thường gặp trong dịch máy. Điểm yếu là chi phí $O(n^2 d)$ tăng theo bình phương độ dài câu.
 
 \begin{table}[H]
 \centering
@@ -60,7 +47,7 @@ Mục 4 của bài báo so sánh ba loại lớp theo ba tiêu chí (bảng \ref
 \label{tab:complexity}
 \begin{tabular}{|l|c|c|c|}
 \hline
-\textbf{Loại lớp} & \textbf{Độ phức tạp/lớp} & \textbf{Phép tuần tự} & \textbf{Đường dẫn dài nhất} \\ \hline
+\textbf{Layer} & \textbf{Độ phức tạp/lớp} & \textbf{Phép tuần tự} & \textbf{Đường dẫn dài nhất} \\ \hline
 Self-Attention & $O(n^2\cdot d)$ & $O(1)$ & $O(1)$ \\
 Recurrent & $O(n\cdot d^2)$ & $O(n)$ & $O(n)$ \\
 Convolutional & $O(k\cdot n\cdot d^2)$ & $O(1)$ & $O(\log_k n)$ \\
@@ -68,13 +55,12 @@ Self-Attention (restricted) & $O(r\cdot n\cdot d)$ & $O(1)$ & $O(n/r)$ \\ \hline
 \end{tabular}
 \end{table}
 
-\subsubsection{Chiến lược huấn luyện và suy luận}
+\subsubsection{Huấn luyện và inference}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
-    \item Optimizer: Adam với $\beta_1=0.9$, $\beta_2=0.98$, $\epsilon=10^{-9}$, kèm lịch học ``warmup rồi giảm'':
+    \item Optimizer: Adam với $\beta_1=0.9$, $\beta_2=0.98$, $\epsilon=10^{-9}$, learning rate tăng dần trong giai đoạn warmup rồi giảm dần:
     $lrate = d_{model}^{-0.5}\cdot\min(step^{-0.5},\ step\cdot warmup^{-1.5})$, $warmup=4000$.
-    \item Chính quy hóa: dropout $0.1$ trên đầu ra mỗi sublayer và trên tổng embedding + PE; label smoothing $\epsilon_{ls}=0.1$ (làm perplexity tệ hơn nhưng tăng BLEU).
-    \item Suy luận: beam search với beam size 4, length penalty $\alpha=0.6$; trung bình 5 (base) hoặc 20 (big) checkpoint cuối.
-    \item Dữ liệu và phần cứng: WMT'14 Anh--Đức ($\sim$4.5M cặp câu, BPE chung 37K) và Anh--Pháp (36M câu, word-piece 32K); batch khoảng 25K token nguồn + 25K token đích; 8 GPU P100.
+    \item Regularization: dropout $0.1$ và label smoothing $\epsilon_{ls}=0.1$. Inference: beam search với beam size 4, length penalty $\alpha=0.6$.
+    \item Dữ liệu: WMT'14 Anh--Đức ($\sim$4.5M cặp câu) và Anh--Pháp (36M cặp câu); huấn luyện trên 8 GPU P100.
 \end{itemize}
 
 % =====================================================================
@@ -99,15 +85,14 @@ Transformer (big) & 28.4 & 41.8 & $2.3\cdot10^{19}$ \\ \hline
 \end{table}
 
 \begin{itemize}[leftmargin=*, itemsep=2pt]
-    \item Dịch máy: Transformer (big) đạt 28.4 BLEU trên Anh--Đức, cao hơn mọi mô hình trước đó, kể cả ensemble, hơn 2 BLEU. Trên Anh--Pháp, mô hình đạt 41.8 BLEU, kỷ lục mới cho mô hình đơn. Bản base huấn luyện chỉ 12 giờ trên 8 GPU P100 nhưng đã vượt mọi mô hình trước đó trên Anh--Đức, với chi phí thấp hơn hàng chục lần.
-    \item Ablation (Bảng 3): một head kém hơn 0.9 BLEU so với 8 head, nhưng quá nhiều head (32) cũng giảm chất lượng; giảm $d_k$ làm giảm chất lượng; mô hình càng lớn càng tốt; dropout rất quan trọng để chống overfit; PE học được và PE sin--cos cho kết quả gần như tương đương.
-    \item Khả năng tổng quát: với một Transformer 4 lớp gần như không tinh chỉnh riêng, bài toán phân tích cú pháp thành phần tiếng Anh đạt F1 91.3 khi chỉ dùng WSJ ($\sim$40K câu) và 92.7 trong thiết lập bán giám sát, vượt hầu hết các phương pháp trước đó.
+    \item Dịch máy: Transformer (big) đạt 28.4 BLEU trên Anh--Đức, hơn mọi mô hình trước đó (kể cả ensemble) trên 2 BLEU, và 41.8 BLEU trên Anh--Pháp. Bản base chỉ huấn luyện 12 giờ nhưng đã vượt mọi mô hình trước đó trên Anh--Đức.
+    \item Ablation: một head kém 0.9 BLEU so với 8 head, nhưng quá nhiều head (32) cũng giảm chất lượng; mô hình càng lớn càng tốt; dropout rất quan trọng để chống overfit.
+    \item Áp dụng cho bài toán khác: Transformer 4 lớp đạt F1 91.3 trên English constituency parsing (WSJ) gần như không cần tinh chỉnh.
 \end{itemize}
 
 \subsubsection{Đóng góp quan trọng}
 \begin{enumerate}[leftmargin=*, itemsep=2pt]
-    \item Chứng minh rằng attention tự nó là đủ: một kiến trúc chỉ gồm attention và FFN có thể thay thế hoàn toàn RNN/CNN trong mô hình chuyển đổi chuỗi.
-    \item Đề xuất các khối thiết kế trở thành chuẩn mực: scaled dot-product attention, multi-head attention, positional encoding, cùng công thức huấn luyện (Noam warmup, label smoothing).
-    \item Đạt chất lượng state-of-the-art với chi phí huấn luyện thấp hơn đáng kể nhờ song song hóa, mở đường cho các mô hình nền tảng sau này (BERT, GPT, ViT, \dots).
-    \item Hướng mở được tác giả nêu: áp dụng cho dữ liệu ảnh, âm thanh, video; attention cục bộ cho chuỗi dài; giảm tính tuần tự khi sinh chuỗi.
+    \item Chứng minh rằng chỉ cần attention là đủ: một kiến trúc chỉ gồm attention và FFN có thể thay thế hoàn toàn RNN/CNN trong các bài toán sequence-to-sequence.
+    \item Đề xuất các thành phần sau này trở thành tiêu chuẩn: scaled dot-product attention, multi-head attention, positional encoding, cùng cách huấn luyện với warmup learning rate và label smoothing.
+    \item Đạt chất lượng state-of-the-art với chi phí huấn luyện thấp hơn đáng kể nhờ song song hóa, mở đường cho các mô hình sau này như BERT, GPT, ViT.
 \end{enumerate}
