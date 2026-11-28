@@ -1,5 +1,4 @@
-\section{Trình bày giải thuật Transformer}
-\label{sec:transformer-algorithm}
+\subsection{Cấu hình mô hình của nhóm}
 
 Phần này trình bày lượt truyền thuận của mô hình Transformer dùng cho bài toán
 dịch máy Anh--Việt. Mô hình sử dụng mã hóa vị trí sin--cos và đặt LayerNorm sau
@@ -135,6 +134,7 @@ Hàm \texttt{decode\_batch} bỏ token đặc biệt khi đổi chuỗi ID thàn
     lấy từ $E$. Sau $N$ khối, thu được
     $D\in\mathbb{R}^{B\times L_{\mathrm{tgt}}\times d_{\mathrm{model}}}$.
     Chiếu tuyến tính $D$ sang từ vựng đích để thu được logits $Z$.
+    Khi huấn luyện, logits được truyền trực tiếp vào \texttt{CrossEntropyLoss}.
 \end{enumerate}
 
 \subsection{Lưu đồ lượt truyền thuận}
