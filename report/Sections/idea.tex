@@ -1,0 +1,40 @@
+\subsection{Giải thích ý tưởng}
+
+\subsubsection{Xử lý song song thay vì tuần tự}
+Các mô hình hồi quy như RNN hoặc LSTM xử lý chuỗi một cách tuần tự, buộc phải chờ từ đứng trước tính toán xong mới có thể xử lý từ tiếp theo. Khi chuỗi trở nên dài hơn, thông tin từ những từ đầu tiên thường sẽ bị mất hoặc bị nhiễu trong quá trình lan truyền.
+
+Transformer giải quyết triệt để vấn đề này bằng cơ chế \textbf{Self-Attention}: thay vì đọc lần lượt từng từ, mô hình biểu diễn toàn bộ các token trong câu thành một ma trận các vector có số chiều cố định và thực hiện các phép nhân ma trận đồng thời. Nhờ đó, mô hình tính toán trực tiếp mức độ tương quan giữa mọi cặp từ trong câu chỉ trong một bước duy nhất, bất kể khoảng cách giữa chúng xa hay gần.
+
+\subsubsection{Tổng quan kiến trúc và luồng hoạt động}
+Kiến trúc tổng thể của Transformer gồm hai thành phần chính là khối mã hóa (\textit{Encoder}) và khối giải mã (\textit{Decoder}), mỗi khối được cấu thành từ $N$ tầng (\textit{layer}) giống nhau xếp chồng lên nhau. Khối \textit{Encoder} đảm nhiệm vai trò tiếp nhận chuỗi đầu vào, phân tích mối quan hệ ngữ cảnh giữa các từ và trích xuất đặc trưng $E$. Sau khi đi qua tầng \textit{Encoder} cuối cùng, các đặc trưng $E$ này được truyền vào từng tầng của khối \textit{Decoder} để kết hợp với các từ đã sinh ra trước đó, từ đó dự đoán chuỗi kết quả đầu ra.
+
+Cụ thể, luồng dữ liệu đi qua mô hình diễn ra theo trình tự sau:
+
+\textbf{1. Biểu diễn đầu vào (Embedding \& Positional Encoding).}\\
+Chuỗi token đầu vào được ánh xạ qua lớp \textit{Embedding} thành các vector có kích thước cố định $d_{\text{model}}$. Vì các phép toán trong Transformer thực hiện song song nên bản thân chúng không nhận biết được thứ tự từ. Do đó, các vector này được cộng trực tiếp với vector \textbf{Positional Encoding} ($PE$) có cùng kích thước, giúp cung cấp thông tin về vị trí tuyệt đối và khoảng cách tương đối giữa các từ trong chuỗi:
+\begin{equation}
+    X = \text{Embedding}(\text{tokens}) \cdot \sqrt{d_{\text{model}}} + PE
+\end{equation}
+\textbf{2. Cơ chế Self-Attention trong khối Encoder.} \\
+Khi ma trận biểu diễn $X$ đi vào một tầng \textit{Encoder}, mô hình thực hiện cơ chế \textit{Scaled Dot-Product Attention} theo công thức:
+\begin{equation}
+    \text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)V
+\end{equation}
+Quá trình này diễn ra đối với từng từ và trải qua các bước sau:
+\begin{enumerate}
+    \item \textbf{Tạo ba vector đại diện:} Từ vector đầu vào $x_i$ của mỗi từ, mô hình nhân với ba ma trận trọng số ($W^Q, W^K, W^V$) để tạo ra ba vector mới: Query vector tìm kiếm thông tin xung quanh để hiểu được ngữ cảnh và mối quan hệ của nó với các tokens còn lại, Key vector phản hồi yêu cầu của Query và được sử dụng để tính trọng số attention, và Value vector sử dụng trọng số attention vừa rồi để tính ra vector đại diện .
+    \item \textbf{Tính điểm tương quan (Score):} Lấy tích vô hướng giữa vector truy vấn $q_i$ của từ đang xét với vector khóa $k_j$ của tất cả các từ trong câu ($\text{score}_{ij} = q_i \cdot k_j$). Điểm số càng cao chứng tỏ hai từ có mối liên hệ ngữ nghĩa hoặc ngữ pháp càng chặt chẽ.
+    \item \textbf{Đưa về xác suất (Softmax):} Truyền các điểm số đã chia tỷ lệ qua hàm $\text{softmax}$ để chuẩn hóa sao cho mọi giá trị đều dương và có tổng bằng $1$. 
+    \item \textbf{Gán trọng số cho vector giá trị:} Nhân mỗi vector $v_j$ với điểm số $\text{softmax}$ tương ứng. Việc này giúp làm giảm ảnh hưởng của những từ có độ tương quan thấp.
+    \item \textbf{Tổng hợp ngữ cảnh:} Cộng tổng tất cả các vector giá trị có trọng số lại ($z_i = \sum_j \alpha_{ij} v_j$). Kết quả thu được là vector đầu ra của lớp Self-Attention tại vị trí đang xét.
+\end{enumerate}
+Thay vì chỉ thực hiện một phép \textit{Attention} duy nhất, chia $Q, K, V$ thành các phần nhỏ hơn để có thể tính toán song song Multi-Head Attention, mỗi head tập trung vào một đặc trưng riêng trước khi ghép lại qua ma trận $W^O$. Đầu ra này tiếp tục đi qua mạng Feed-Forward Network và được chuẩn hóa tại Layer Norm nhằm giúp gradient truyền ổn định qua $N$ tầng xếp chồng.
+
+
+\textbf{3. Quá trình sinh chuỗi ở khối Decoder.}\\
+Khối \textit{Decoder} nhận chuỗi đích đã dịch phải một vị trí (bắt đầu bằng token \texttt{[SOS]}) và vận hành tương tự \textit{Encoder} nhưng gồm 3 bước trong mỗi tầng:
+\begin{itemize}
+    \item \textbf{Masked Self-Attention:} Tính tương quan giữa các từ đã sinh ra ở phía đầu ra đồng thời sử dụng kỹ thuật Causal Mask để che toàn bộ các từ nằm ở vị trí tương lai, đảm bảo mô hình không xảy ra hiện tượng data leakage.
+    \item \textbf{Cross-Attention:} Giúp kết nối hai khối, trong đó vector truy vấn $Q$ lấy từ trạng thái hiện tại của \textit{Decoder}, còn cặp ($K, V$) lấy từ đầu ra cuối cùng $E$ của \textit{Encoder}. Cơ chế này giúp mỗi từ đang sinh ở đầu ra biết cần tập trung vào phần nào của câu nguồn.
+    \item \textbf{Feed-Forward và lớp chiếu đầu ra:} Cuối cùng, đầu ra từ tầng \textit{Decoder} thứ $N$ được đưa qua một lớp tuyến tính để chiếu sang không gian có kích thước bằng bộ từ vựng, sau đó áp dụng hàm Softmax để tính phân phối xác suất và chọn ra token tiếp theo. Quá trình này lặp lại cho đến khi mô hình sinh ra token kết thúc \texttt{[EOS]}.
+\end{itemize}
