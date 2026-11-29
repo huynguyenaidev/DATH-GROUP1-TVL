@@ -22,7 +22,7 @@ Khi ma trận biểu diễn $X$ đi vào một tầng \textit{Encoder}, mô hìn
 \end{equation}
 Quá trình này diễn ra đối với từng từ và trải qua các bước sau:
 \begin{enumerate}
-    \item \textbf{Tạo ba vector đại diện:} Từ vector đầu vào $x_i$ của mỗi từ, mô hình nhân với ba ma trận trọng số ($W^Q, W^K, W^V$) để tạo ra ba vector mới: Query vector tìm kiếm thông tin xung quanh để hiểu được ngữ cảnh và mối quan hệ của nó với các tokens còn lại, Key vector phản hồi yêu cầu của Query và được sử dụng để tính trọng số attention, và Value vector sử dụng trọng số attention vừa rồi để tính ra vector đại diện .
+    \item \textbf{Tạo ba vector đại diện:} Từ vector đầu vào $x_i$ của mỗi từ, mô hình nhân với ba ma trận trọng số ($W^Q, W^K, W^V$) để tạo ra ba vector mới: Query vector tìm kiếm thông tin xung quanh để hiểu được ngữ cảnh và mối quan hệ của nó với các tokens còn lại, Key vector phản hồi yêu cầu của Query và được sử dụng để tính trọng số attention, và Value vector sử dụng trọng số attention vừa rồi để tính ra vector đại diện.
     \item \textbf{Tính điểm tương quan (Score):} Lấy tích vô hướng giữa vector truy vấn $q_i$ của từ đang xét với vector khóa $k_j$ của tất cả các từ trong câu ($\text{score}_{ij} = q_i \cdot k_j$). Điểm số càng cao chứng tỏ hai từ có mối liên hệ ngữ nghĩa hoặc ngữ pháp càng chặt chẽ.
     \item \textbf{Đưa về xác suất (Softmax):} Truyền các điểm số đã chia tỷ lệ qua hàm $\text{softmax}$ để chuẩn hóa sao cho mọi giá trị đều dương và có tổng bằng $1$. 
     \item \textbf{Gán trọng số cho vector giá trị:} Nhân mỗi vector $v_j$ với điểm số $\text{softmax}$ tương ứng. Việc này giúp làm giảm ảnh hưởng của những từ có độ tương quan thấp.

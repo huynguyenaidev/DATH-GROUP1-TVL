@@ -2,18 +2,23 @@
 \section{Thực nghiệm}
 \label{sec:results}
 
+Mã nguồn: \url{https://github.com/huynguyenaidev/DATH-GROUP1-TVL.git}
+
+
+Checkpoints: \url{https://drive.google.com/drive/folders/1AYwISrwnnnzFx6q4DMSLvdhynERI0fX8?usp=sharing}
+
 \subsection{Thiết lập thực nghiệm}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
     \item \textbf{Dữ liệu:} IWSLT'15 Anh-Việt, câu $\leq$ $64$ token. Tập train gồm $127,019$ cặp câu, tập validation (tst2012) gồm $1,521$ cặp câu và tập test (tst2013) gồm $1,202$ cặp câu.
     \item \textbf{Tokenizer:} Byte-Pair Encoding (BPE) với chuẩn hóa toàn bộ chữ cái thành chữ thường (EN: 16{,}000 token; VI: 12{,}000 token).
     \item \textbf{Cấu hình chính (\texttt{Transformer (Ours)}):} $d_{model}=256$, $d_{ff}=1024$, $N=4$ lớp, $h=8$ head, $\text{dropout}=0.15$, label smoothing $\epsilon_{ls}=0.1$, batch size $32$, accum step = $4$.
     \item \textbf{Optimizer:} Adam ($\beta_1=0.9, \beta_2=0.98, \epsilon=10^{-9}$) kết hợp Noam LR ($\text{warmup steps}=2{,}000$).
-    \item \textbf{Môi trường và phần cứng chạy thực nghiệm:} Arch linux, CPU i7-13650HX, RAM 16GB, GPU NVIDIA RTX 4050 Laptop
+    \item \textbf{Môi trường và phần cứng chạy thực nghiệm:} Arch Linux, CPU i7-13650HX, RAM 16GB, GPU NVIDIA RTX 4050 Laptop.
 \end{itemize}
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.6\linewidth]{../results/figures/noam_lr_schedule.png}
+    \includegraphics[width=0.5\linewidth]{../results/figures/noam_lr_schedule.png}
     \caption{Noam learning rate với $d_{model}=256$ và $\text{warmup step}=2{,}000$.}
     \label{fig:noam_lr}
 \end{figure}
@@ -80,7 +85,7 @@ Transformer (No PE) & 17.61 & 21 & 3.7378 & 51.69 & 34.23 & 15.28 \\ \hline
     \item \texttt{Transformer (Ours)} đạt $28.58$ BLEU-4, xấp xỉ \texttt{nn.Transformer} ($28.71$) với cùng số tham số ($\approx 17.6$M).
     \item Kiến trúc của Transformer vượt trội so với RNN. Dù tương đương số tham số ($17.61$M vs.\ $17.87$M), Transformer hơn 3.60 BLEU-4 so với \texttt{Seq2Seq LSTM} ($28.58$ so với $24.98$).
     \item Khi sử dụng Pre-Norm thay cho Post-Norm, mô hình hội tụ nhanh hơn (hội tụ ở epoch 15 so với epoch 27) và đạt kết quả BLEU cao hơn ở mọi n gram.
-    \item Khi không có lớp Positional Encoding, mô hình không học được thứ tự của các từ trong câu, do đó kết quả đánh giá thấp hơn so với mô hình gốc ( chỉ còn 15. 28 BLEU-4)
+    \item Khi không có lớp Positional Encoding, mô hình không học được thứ tự của các từ trong câu, do đó kết quả đánh giá thấp hơn nhiều so với mô hình gốc (chỉ còn $15.28$ BLEU-4).
 \end{itemize}
 
 \subsection{Thử nghiệm thay đổi siêu tham số}
@@ -108,7 +113,7 @@ $h=8$ ($d=128, N=2$) & 6.05 & 15 & 3.5345 & 57.76 & 42.94 & 24.76 & 11.70 \\ \hl
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.92\linewidth]{../results/figures/hyperparameter_comparison.png}
+    \includegraphics[width=0.7\linewidth]{../results/figures/hyperparameter_comparison.png}
     \caption{Đường cong Loss (trái) và điểm BLEU (phải) theo số lớp $N$, $d_{model}$ và số head $h$.}
     \label{fig:hparam_comparison}
 \end{figure}
@@ -116,7 +121,7 @@ $h=8$ ($d=128, N=2$) & 6.05 & 15 & 3.5345 & 57.76 & 42.94 & 24.76 & 11.70 \\ \hl
 Kết quả cho thấy tăng chiều biểu diễn $d_{model}$ ($64 \rightarrow 256$) cải thiện BLEU-4 mạnh nhất ($19.74 \rightarrow 27.02$); tăng độ sâu $N$ từ $1 \rightarrow 2$ tăng $+3.25$ BLEU-4 nhưng bão hòa dần từ $2 \rightarrow 4$ ($+0.41$); với $d_{model}=128$, chọn $h=4$ ($d_k=32$) tối ưu hơn $h=2$ ($24.92$) và $h=8$ ($24.76$, do $d_k=16$ quá nhỏ).
 
 \subsection{Greedy vs.\ Beam Search}
-Đánh giá trên checkpoint tốt nhất (epoch $27$) của \texttt{Transformer (Ours)} với length penalty $\alpha=0.6$ cho thấy Beam Search ($k=3$) tăng thêm \textbf{+0.65 BLEU-4} so với Greedy ($29.23$ vs.\ $28.58$) và bão hòa ở $k=5$ (Bảng~\ref{tab:beam_search}, Hình~\ref{fig:greedy_vs_beam}). Đổi lại, thời gian suy luận tăng $29$--$49$ lần do Beam Search hiện giải mã tuần tự từng câu.
+Đánh giá trên checkpoint tốt nhất (epoch $27$) của \texttt{Transformer (Ours)} với length penalty $\alpha=0.6$ cho thấy Beam Search ($k=3$) tăng thêm +0.65 BLEU-4 so với Greedy ($29.23$ vs.\ $28.58$) và bão hòa ở $k=5$ (Bảng~\ref{tab:beam_search}, Hình~\ref{fig:greedy_vs_beam}). Đổi lại, thời gian suy luận tăng $29$--$49$ lần do Beam Search hiện giải mã tuần tự từng câu.
 
 \begin{table}[H]
 \centering
@@ -148,7 +153,7 @@ Beam Search ($\text{beam}=5$) & 61.57 & 47.38 & \textbf{29.23} & 353.5 \\ \hline
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.35\linewidth]{../results/figures/cross_attention_heatmap.png}
+    \includegraphics[width=0.3\linewidth]{../results/figures/cross_attention_heatmap.png}
     \caption{Cross-Attention Heatmap (Decoder layer cuối, trung bình các head).}
     \label{fig:cross_attn}
 \end{figure}
@@ -162,7 +167,9 @@ Beam Search ($\text{beam}=5$) & 61.57 & 47.38 & \textbf{29.23} & 353.5 \\ \hline
 
 \section{Nhận xét và thảo luận}
 \begin{itemize}[leftmargin=*, itemsep=2pt]
+    \item \textbf{Vai trò các thành phần cốt lõi:} Thực nghiệm khẳng định mỗi khối trong Transformer đều thiết yếu: bỏ Positional Encoding làm mô hình mất thông tin thứ tự (giảm $13.30$ BLEU-4); Multi-Head Attention cho phép các head chuyên môn hóa quan hệ cục bộ, nhưng chia quá nhiều head ($h=8$ với $d_{model}=128$) làm $d_k$ nhỏ và giảm chất lượng; Cross-Attention đảm nhiệm gióng hàng trực tiếp từ đích sang nguồn, trong khi FFN và Residual/LayerNorm giúp biến đổi phi tuyến theo vị trí và ổn định lan truyền gradient.
     \item \textbf{Hiệu quả của Pre-Norm:} Với tập dữ liệu vừa và nhỏ, Pre-Norm giúp hội tụ nhanh và đạt BLEU cao hơn Post-Norm nguyên bản, nhưng cần kết hợp early stopping để tránh overfit sớm.
     \item \textbf{Ưu tiên khi mở rộng mô hình:} Tăng $d_{model}$ mang lại hiệu quả rõ rệt hơn tăng $N$ khi thời gian huấn luyện hạn chế; đồng thời số head cần chọn vừa phải để mỗi head giữ được số chiều $d_k$ đủ lớn.
     \item \textbf{Đánh đổi khi suy luận:} Beam Search với $k=3$ là điểm cân bằng chất lượng tối ưu, nhưng để triển khai thực tế cần hỗ trợ batched decoding nhằm thu hẹp chênh lệch tốc độ so với Greedy.
 \end{itemize}
+
